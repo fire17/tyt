@@ -32,7 +32,7 @@ chmod 755 "$tmp"
 "$tmp" --version
 mv "$tmp" "$out"
 printf '%s\n' 'tyt installed via install.sh' > "$out.managed"
-printf 'Installed %s. Run %s ui to start.\n' "$out" "$out"
+printf 'Installed %s. Run %s examples to start.\n' "$out" "$out"
 case ":$PATH:" in *":$bin:"*) ;; *) echo "Add $bin to PATH for the short command." ;; esac
 printf 'To uninstall remove %s and %s.managed.\n' "$out" "$out"
-"$out" doctor
+printf '%s\n' 'Helpers install when needed. Run tyt doctor to check them now.'

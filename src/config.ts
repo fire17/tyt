@@ -45,40 +45,53 @@ export function directory(input: string) {
 }
 export function browser(name: string) {
   if (
-    !/^(none|auto|safari|(?:chrome|brave|chromium|firefox|edge|vivaldi|opera)(?::[\p{L}\p{N}_. -]+)?)$/u.test(
+    !/^(none|auto|safari|(?:chrome|brave|chromium|firefox|edge|vivaldi|opera|whale)(?::[\p{L}\p{N}_. -]+)?)$/u.test(
       name,
     ) ||
     name.includes("..")
   )
-    throw Error(
-      "Use auto, none, or a browser such as chrome:Default or firefox.",
-    );
+    throw Error("Use none, auto or a browser from tyt browsers.");
   return name;
 }
 export function config() {
-  const value = read(prefs, { dir: join(home, "Downloads"), browser: "auto" });
+  const value = read(prefs, {
+    dir: join(home, "Downloads"),
+    browser: "none",
+    sessionOptIn: false,
+  });
   if (typeof value?.dir !== "string" || typeof value.browser !== "string")
     throw Error("Invalid settings in " + prefs);
-  return { dir: directory(value.dir), browser: browser(value.browser) };
+  // Earlier versions also wrote "auto" when saving just the output folder.
+  // A legacy auto setting alone is not evidence of a session choice.
+  const selected =
+    value.browser === "auto" && value.sessionOptIn !== true
+      ? "none"
+      : value.browser;
+  return { dir: directory(value.dir), browser: browser(selected) };
 }
 export function save(changes: Partial<ReturnType<typeof config>>) {
   const next = { ...config(), ...changes };
   next.dir = directory(next.dir);
   next.browser = browser(next.browser);
-  atomic(prefs, JSON.stringify(next, null, 2) + "\n");
+  const persisted =
+    next.browser === "auto" ? { ...next, sessionOptIn: true } : next;
+  atomic(prefs, JSON.stringify(persisted, null, 2) + "\n");
   return next;
 }
-export function browsers() {
+// Bounded presence checks only. Never open profile contents, inspect cookies,
+// launch applications or invoke a subprocess to build this list.
+export function browsers(includeChrome = true) {
   const app = win
     ? process.env.LOCALAPPDATA || join(home, "AppData", "Local")
     : mac
       ? join(home, "Library", "Application Support")
       : process.env.XDG_CONFIG_HOME || join(home, ".config");
+  const chrome = win
+    ? "Google/Chrome/User Data"
+    : mac
+      ? "Google/Chrome"
+      : "google-chrome";
   const chromium = [
-    [
-      "chrome",
-      win ? "Google/Chrome/User Data" : mac ? "Google/Chrome" : "google-chrome",
-    ],
     [
       "edge",
       win
@@ -91,16 +104,32 @@ export function browsers() {
     ["chromium", win ? "Chromium/User Data" : mac ? "Chromium" : "chromium"],
     ["vivaldi", win ? "Vivaldi/User Data" : mac ? "Vivaldi" : "vivaldi"],
   ];
-  const available = chromium
-    .filter(([, path]) => existsSync(join(app, path, "Default")))
-    .map(([name]) => name + ":Default");
+  chromium.push([
+    "whale",
+    win ? "Naver/Naver Whale/User Data" : mac ? "Naver/Whale" : "naver-whale",
+  ]);
+  const available: string[] = [];
   const firefox = win
     ? join(process.env.APPDATA || home, "Mozilla", "Firefox")
     : mac
       ? join(app, "Firefox")
       : join(home, ".mozilla", "firefox");
   if (existsSync(join(firefox, "profiles.ini"))) available.push("firefox");
+  for (const [name, path] of chromium) {
+    if (existsSync(join(app, path, "Default")))
+      available.push(name + ":Default");
+  }
+  const opera = win
+    ? join(process.env.APPDATA || home, "Opera Software", "Opera Stable")
+    : join(app, mac ? "com.operasoftware.Opera" : "opera");
+  if (
+    existsSync(join(opera, "Local State")) ||
+    existsSync(join(opera, "Preferences"))
+  )
+    available.push("opera");
   if (mac && existsSync(join(home, "Library", "Safari")))
     available.push("safari");
+  if (includeChrome && existsSync(join(app, chrome, "Default")))
+    available.push("chrome:Default");
   return available;
 }

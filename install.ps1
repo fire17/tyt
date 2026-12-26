@@ -19,6 +19,5 @@ if (($env:Path -split ';') -notcontains $bin) {
   $env:Path = "$bin;$env:Path"
   Write-Host "Add $bin to your user PATH for future terminals."
 }
-Write-Host "Run tyt ui to start. Remove $out and $out.managed to uninstall."
-& $out doctor
-if ($LASTEXITCODE -ne 0) { throw 'Check tool setup with tyt doctor --fix' }
+Write-Host "Run tyt examples to start. Remove $out and $out.managed to uninstall."
+Write-Host 'Helpers install when needed. Run tyt doctor to check them now.'

@@ -32,10 +32,88 @@ function firstItem(data: any): string | undefined {
   }
 }
 
-export async function publicFirst(query: string, signal?: AbortSignal) {
+async function results(query: string, signal?: AbortSignal) {
   const url = new URL("https://www.youtube.com/results");
   url.searchParams.set("search_query", query);
-  return firstItem(await publicData(url, resultsMarker, signal, 1500));
+  return publicData(url, resultsMarker, signal, 1500);
+}
+export async function publicFirst(query: string, signal?: AbortSignal) {
+  return firstItem(await results(query, signal));
+}
+
+function label(field: any): string {
+  if (typeof field?.simpleText === "string") return field.simpleText;
+  if (!Array.isArray(field?.runs)) return "";
+  return field.runs
+    .map((r: any) => (typeof r?.text === "string" ? r.text : ""))
+    .join("");
+}
+
+// Restrict lists to ordinary, top-level on-demand videos. Never guess a
+// selection when the page is incomplete, localized unexpectedly or ambiguous.
+export async function publicList(
+  query: string,
+  limit: number,
+  signal?: AbortSignal,
+) {
+  const data = await results(query, signal);
+  if (!firstItem(data)) return;
+  const rows =
+    data.contents.twoColumnSearchResultsRenderer.primaryContents
+      .sectionListRenderer.contents[0].itemSectionRenderer.contents;
+  const seen = new Set<string>();
+  const items = [];
+  for (const row of rows) {
+    if (
+      row?.adSlotRenderer ||
+      row?.promotedVideoRenderer ||
+      row?.gridShelfViewModel ||
+      ["LOCKUP_CONTENT_TYPE_COURSE", "LOCKUP_CONTENT_TYPE_PLAYLIST"].includes(
+        row?.lockupViewModel?.contentType,
+      )
+    )
+      continue;
+    const v = row?.videoRenderer;
+    const id = v?.videoId;
+    if (
+      typeof id !== "string" ||
+      !/^[\w-]{11}$/.test(id) ||
+      seen.has(id) ||
+      v.upcomingEventData
+    )
+      return;
+    const owner = v.ownerText ?? v.longBylineText;
+    const channel = label(owner),
+      title = label(v.title);
+    const clock = label(v.lengthText);
+    if (!channel || !title || !/^\d{1,4}(?::[0-5]\d){1,2}$/.test(clock)) return;
+    const duration = clock.split(":").reduce((n, s) => n * 60 + Number(s), 0);
+    const view = label(v.viewCountText).match(/^([\d,]+) views?$/);
+    const channelId =
+      owner?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId;
+    const thumbs = v.thumbnail?.thumbnails;
+    const cover = Array.isArray(thumbs) ? thumbs.at(-1)?.url : undefined;
+    seen.add(id);
+    items.push({
+      id,
+      title,
+      channel,
+      duration,
+      description: label(
+        v.detailedMetadataSnippets?.[0]?.snippetText ?? v.descriptionSnippet,
+      ),
+      channel_url:
+        typeof channelId === "string" && /^UC[\w-]{22}$/.test(channelId)
+          ? "https://www.youtube.com/channel/" + channelId
+          : undefined,
+      thumbnail:
+        typeof cover === "string" && /^https:\/\/i\d?\.ytimg\.com\//.test(cover)
+          ? cover
+          : undefined,
+      view_count: view ? Number(view[1].replaceAll(",", "")) : null,
+    });
+    if (items.length === limit) return items;
+  }
 }
 
 // The page is data, never executable code. Only accept bounded first-party

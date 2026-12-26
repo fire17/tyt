@@ -1,4 +1,4 @@
-import { publicFirst } from "./first";
+import { publicFirst, publicList } from "./first";
 import { cacheKey, cachedJson, rememberJson } from "./cache";
 import { mkdirSync, existsSync } from "node:fs";
 import { join, dirname, delimiter } from "node:path";
@@ -166,14 +166,12 @@ export type Video = ReturnType<typeof describe>;
 const remembered = join(root, "last-browser.json");
 function candidates(mode: string, search: boolean) {
   if (mode !== "auto") return [browser(mode)];
-  const found = browsers();
+  const found = browsers(false);
   let preferred = "";
   try {
     preferred = read(remembered, { name: "" }).name;
   } catch {}
-  const first = found.includes(preferred)
-    ? preferred
-    : found.find((n) => n === "chrome:Default");
+  const first = found.includes(preferred) ? preferred : found[0];
   return [
     ...new Set([
       ...(search ? ["none"] : []),
@@ -184,6 +182,17 @@ function candidates(mode: string, search: boolean) {
   ];
 }
 export class SessionError extends Error {}
+export const sessionTip =
+  "An existing session can save a failed public retry, but loading cookies can also add time. Run tyt browsers to list candidates. Opt in for one command with --browser NAME.";
+function sessionError(mode: string, failure: string) {
+  return new SessionError(
+    (mode === "none"
+      ? "YouTube requires sign-in for this request. Browser sessions are off. "
+      : "YouTube needs a working session. ") +
+      sessionTip +
+      (mode === "none" ? "" : " " + failure),
+  );
+}
 type ChunkSink = (chunk: Uint8Array) => Promise<void>;
 const signIn =
   /sign in|confirm you.re|bot|cookies?|keychain|decrypt|login required|authentication|locked database|profile directory/i;
@@ -403,10 +412,7 @@ async function request(
       failure = e.message;
     }
   }
-  throw new SessionError(
-    "YouTube needs a working session. Run tyt login, sign in, then retry with --browser chrome:Default or firefox. " +
-      failure,
-  );
+  throw sessionError(mode, failure);
 }
 function validateSearch(query: string, limit: number) {
   if (
@@ -423,6 +429,7 @@ export type PlaybackTarget = {
   url: string;
   pending?: Promise<string | undefined>;
   cancelPending?: () => void;
+  publicFailure?: () => SessionError | undefined;
   saved?: ReturnType<typeof compact>;
 };
 export async function firstForPlayer(
@@ -440,7 +447,7 @@ export async function firstForPlayer(
       if (typeof id === "string" && /^[\w-]{11}$/.test(id))
         return { url: video(id) };
     }
-    const profile = directProfile(mode, opt);
+    const profile = installedBackup(mode, opt);
     const result = publicFirst(query.trim(), opt.signal).then(async (id) => {
       if (!id) return;
       const url = video(id);
@@ -468,25 +475,42 @@ export async function firstForPlayer(
       };
     }
   }
-  const result = (await search(query, 1, opt))[0];
+  const result = (await searchUsing(query, 1, opt, false))[0];
   if (!result) throw Error("No matching videos.");
   return { url: result.url };
 }
 export async function search(query: string, limit = 6, opt: Options = {}) {
+  return searchUsing(query, limit, opt, true);
+}
+async function searchUsing(
+  query: string,
+  limit: number,
+  opt: Options,
+  tryPage: boolean,
+) {
   validateSearch(query, limit);
   opt.signal?.throwIfAborted();
   const key = lookupKey("search", query.trim(), opt);
   const hit = !opt.fresh && (await cachedJson(key));
   if (hit && hit.limit >= limit && Array.isArray(hit.items))
     return hit.items.slice(0, limit) as Video[];
-  const result = JSON.parse(
-    await request(
-      "ytsearch" + limit + ":" + query.trim(),
-      ["--flat-playlist", "-J"],
-      opt,
-    ),
-  );
-  const items = (result.entries || [])
+  const mode = opt.browser ?? config().browser;
+  const direct =
+    tryPage && !offline() && (mode === "none" || mode === "auto")
+      ? await publicList(query.trim(), limit, opt.signal)
+      : undefined;
+  opt.signal?.throwIfAborted();
+  const entries =
+    direct ??
+    JSON.parse(
+      await request(
+        "ytsearch" + limit + ":" + query.trim(),
+        ["--flat-playlist", "-J"],
+        opt,
+      ),
+    ).entries ??
+    [];
+  const items = entries
     .filter((e: any) => /^[\w-]{11}$/.test(e?.id))
     .map(describe) as Video[];
   if (items.length) await rememberJson(key, { limit, items }, 90000);
@@ -543,13 +567,22 @@ export async function retainedVideo(
 }
 function directProfile(mode: string, opt: Options) {
   const name = candidates(mode, false)[0];
-  return name === "none" ||
-    opt.quality?.startsWith("format:") ||
-    opt.quality === "mp4"
+  return opt.quality?.startsWith("format:") || opt.quality === "mp4"
     ? undefined
     : name;
 }
-// Let yt-dlp handle the session and player. Skip the watch HTML for playback
+function installedBackup(mode: string, opt: Options) {
+  const profile = directProfile(mode, opt);
+  if (
+    !profile ||
+    !["yt-dlp", "node"].every(
+      (name) => existsSync(binary(name)) || Bun.which(name),
+    )
+  )
+    return;
+  return profile;
+}
+// Anonymous playback uses stock yt-dlp. With an opted-in profile, skip the watch HTML for playback
 // only. Titles, captions and exact source inspection still use the full path.
 async function extractForPlay(
   source: string | Promise<string | undefined>,
@@ -562,20 +595,26 @@ async function extractForPlay(
       tools,
       source,
       [
-        "--extractor-args",
-        "youtube:player_client=tv_downgraded;player_skip=webpage,initial_data;skip=translated_subs",
+        ...(profile === "none"
+          ? []
+          : [
+              "--extractor-args",
+              "youtube:player_client=tv_downgraded;player_skip=webpage,initial_data;skip=translated_subs",
+            ]),
         "--print",
         "%(.{id,title,channel,duration,thumbnail,live_status,is_live,is_upcoming,formats})j",
       ],
       opt,
       profile,
     );
-  } catch {
+  } catch (error) {
+    if (profile === "none" && error instanceof SessionError)
+      throw sessionError("none", error.message);
     // Unsupported extractor options or incomplete results use normal discovery.
     return undefined;
   }
 }
-// Overlap a browser-backed fallback with a public request. Cancellation
+// Overlap installed extraction tools with the direct request. Cancellation
 // belongs to this lookup alone and must not close a winning Bun stream.
 function backupLookup(
   source: string | Promise<string | undefined>,
@@ -586,8 +625,17 @@ function backupLookup(
   const signal = opt.signal
     ? AbortSignal.any([opt.signal, cancel.signal])
     : cancel.signal;
+  // A public sign-in error is final only if Bun also has no ready media.
+  // Keep the speculative promise handled even when search is cancelled.
+  let failure: SessionError | undefined;
   return {
-    pending: extractForPlay(source, { ...opt, signal }, profile),
+    pending: extractForPlay(source, { ...opt, signal }, profile).catch(
+      (error) => {
+        if (error instanceof SessionError) failure = error;
+        return undefined;
+      },
+    ),
+    publicFailure: () => failure,
     cancelPending: () => cancel.abort(),
   };
 }
@@ -595,11 +643,9 @@ export function withBackup(
   input: PlaybackTarget,
   opt: Options,
 ): PlaybackTarget {
-  if (input.pending || (opt.browser ?? config().browser) !== "auto")
-    return input;
-  const profile = directProfile("auto", opt);
-  if (!profile || (!existsSync(binary("yt-dlp")) && !Bun.which("yt-dlp")))
-    return input;
+  if (input.pending) return input;
+  const profile = installedBackup(opt.browser ?? config().browser, opt);
+  if (!profile) return input;
   return { ...input, ...backupLookup(input.url, opt, profile) };
 }
 export async function playbackHit(url: string, opt: Options) {
@@ -628,11 +674,14 @@ export async function playbackVideo(
   if (hit) return hit;
   const output = await (pending ?? extractForPlay(url, opt, profile));
   opt.signal?.throwIfAborted();
+  const failure =
+    typeof input === "string" ? undefined : input.publicFailure?.();
+  if (failure) throw failure;
   if (!output) return inspect(url, opt);
   try {
     const raw = compact(JSON.parse(output.split("\n", 1)[0]));
     if (usableForPlayback(raw, url.slice(-11), opt.quality)) {
-      if (mode === "auto")
+      if (mode === "auto" && profile !== "none")
         atomic(remembered, JSON.stringify({ name: profile }));
       void rememberJson(lookupKey("video", url, opt), {
         ...raw,

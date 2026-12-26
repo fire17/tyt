@@ -31,26 +31,28 @@ test("timings stay out of downloads, Mini, JSON, link and pipe output", () => {
     expect(() => parse([...argv, "--timings"])).toThrow();
 });
 
-test.skipIf(process.platform === "win32")(
-  "first-match lookup starts before the ID is known and passes only a canonical URL",
-  () => {
-    const root = mkdtempSync(join(tmpdir(), "tyt-query-"));
-    try {
-      mkdirSync(join(root, "tools"));
-      mkdirSync(
-        join(
-          root,
-          process.platform === "darwin"
-            ? "Library/Application Support/Google/Chrome/Default"
-            : ".config/google-chrome/Default",
-        ),
-        { recursive: true },
-      );
-      writeFileSync(
-        join(root, "checked.json"),
-        JSON.stringify({ checked: Date.now() }),
-      );
-      const stub = `#!/usr/bin/env bun
+for (const mode of ["auto", "none"])
+  test.skipIf(process.platform === "win32")(
+    "first-match lookup overlaps search with the selected session mode · " +
+      mode,
+    () => {
+      const root = mkdtempSync(join(tmpdir(), "tyt-query-"));
+      try {
+        mkdirSync(join(root, "tools"));
+        mkdirSync(
+          join(
+            root,
+            process.platform === "darwin"
+              ? "Library/Application Support/Microsoft Edge/Default"
+              : ".config/microsoft-edge/Default",
+          ),
+          { recursive: true },
+        );
+        writeFileSync(
+          join(root, "checked.json"),
+          JSON.stringify({ checked: Date.now() }),
+        );
+        const stub = `#!/usr/bin/env bun
 import {writeFileSync} from "node:fs";
 const args=process.argv.slice(2);
 if(args.includes("--version"))console.log("2026.12.12");
@@ -58,7 +60,7 @@ else if(args.includes("--load-info-json")){
  const file=process.env.TYT_HOME+"/started";
  writeFileSync(file,String(process.pid));
  const input=JSON.parse(await Bun.stdin.text());
- const ok=args.includes("chrome:Default") && JSON.stringify(input)===JSON.stringify({_type:"url",ie_key:"Youtube",url:"https://www.youtube.com/watch?v=Abc_-012345"});
+ const ok=(process.env.TEST_MODE==="auto"?args.includes("edge:Default"):!args.includes("--cookies-from-browser")&&!args.includes("--extractor-args")) && JSON.stringify(input)===JSON.stringify({_type:"url",ie_key:"Youtube",url:"https://www.youtube.com/watch?v=Abc_-012345"});
  if(!ok)process.exit(4);
  console.log(JSON.stringify({id:"Abc_-012345",title:"direct", duration:90,formats:[
  {url:"https://example.invalid/a",vcodec:"none",acodec:"opus",protocol:"https"},
@@ -66,9 +68,9 @@ else if(args.includes("--load-info-json")){
 } else if(args.includes("-J")) console.log(JSON.stringify({entries:[{id:"OtherID0123"}]}));
 else process.exit(5);
 `;
-      for (const name of ["node", "yt-dlp"])
-        writeFileSync(join(root, "tools", name), stub, { mode: 0o755 });
-      const driver = `
+        for (const name of ["node", "yt-dlp"])
+          writeFileSync(join(root, "tools", name), stub, { mode: 0o755 });
+        const driver = `
 import {existsSync,readFileSync,unlinkSync} from "node:fs"
 import {firstForPlayer,playbackVideo} from "./src/media"
 const started=process.env.TYT_HOME+"/started";
@@ -85,7 +87,7 @@ globalThis.fetch=async (url, init)=>{
   const json=JSON.stringify({contents:{twoColumnSearchResultsRenderer:{primaryContents}}});
   return new Response(behavior==="miss"?"no result":"var ytInitialData = "+json+";</script>",{headers:{"content-type":"text/html"}});
 };
-const opt={browser:"auto"};
+const opt={browser:process.env.TEST_MODE};
 const controller=new AbortController();
 const a=await firstForPlayer("lesson",opt);
 console.log((await playbackVideo(a,opt)).title);
@@ -102,30 +104,31 @@ unlinkSync(started);
 behavior="cancel";
 try{await firstForPlayer("cancel",{...opt,signal:controller.signal})}catch{console.log(controller.signal.aborted?"cancelled":"error")}
 `;
-      const env = {
-        ...process.env,
-        HOME: root,
-        TYT_HOME: root,
-        XDG_CONFIG_HOME: join(root, ".config"),
-        TYT_OFFLINE: "0",
-        TYT_CACHE: "1",
-      };
-      const result = Bun.spawnSync([process.execPath, "-e", driver], {
-        env,
-        timeout: 20000,
-      });
-      expect(result.stderr.toString()).toBe("");
-      expect(result.exitCode).toBe(0);
-      expect(result.stdout.toString().trim().split("\n")).toEqual([
-        "direct",
-        "direct 1 false",
-        "direct true",
-        "OtherID0123",
-        "cancelled",
-      ]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  },
-  25000,
-);
+        const env = {
+          ...process.env,
+          TEST_MODE: mode,
+          HOME: root,
+          TYT_HOME: root,
+          XDG_CONFIG_HOME: join(root, ".config"),
+          TYT_OFFLINE: "0",
+          TYT_CACHE: "1",
+        };
+        const result = Bun.spawnSync([process.execPath, "-e", driver], {
+          env,
+          timeout: 20000,
+        });
+        expect(result.stderr.toString()).toBe("");
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout.toString().trim().split("\n")).toEqual([
+          "direct",
+          "direct 1 false",
+          "direct true",
+          "OtherID0123",
+          "cancelled",
+        ]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+    25000,
+  );

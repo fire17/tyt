@@ -4,7 +4,7 @@ Run one tyt process per media item. Any number of local controllers can share it
 
 ## Direct playback from Bun
 
-Use `play` for an ffplay session without the Mini controller. The first argument can be a URL or an ID. Set `first: true` to treat it as search text. In auto mode this lets the search and local extractor start together.
+Use `play` for an ffplay session without the Mini controller. The first argument can be a URL or an ID. Set `first: true` to treat it as search text. Public mode can start search and installed extraction tools together. Set `browser: "none"` to prevent use of any saved session. Call `browsers()` to show possible sources before the user chooses one. No browser is launched. The optional extension requires `browser: "chrome"`.
 
 ```ts
 import { play } from "./src/client"

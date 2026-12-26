@@ -1,4 +1,4 @@
-import { chromeVideo } from "./chrome";
+import { chromeVideo, chromeAvailable } from "./chrome";
 import { publicVideo, publicQuality } from "./public";
 import { config, offline } from "./config";
 import { clockReader, logArgs, type Mark } from "./playtime";
@@ -49,7 +49,7 @@ async function directStart(
   const key = cacheKey("bun-v1", mode, id, quality);
   const hit = !options.fresh && (await cachedJson(key));
   const connected =
-    !hit && mode === "auto"
+    !hit && mode === "chrome"
       ? await chromeVideo(id, quality, options.signal)
       : undefined;
   const raw = connected
@@ -81,7 +81,9 @@ async function resolve(input: PlaybackTarget, options: Options, mark?: Mark) {
   const mode = options.browser ?? config().browser;
   if (
     !offline() &&
-    (mode === "none" || mode === "auto") &&
+    (mode === "none" ||
+      mode === "auto" ||
+      (mode === "chrome" && chromeAvailable())) &&
     publicQuality(options.quality)
   ) {
     const hit = input.pending

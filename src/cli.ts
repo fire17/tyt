@@ -15,6 +15,7 @@ import {
   video,
   isLink,
   SessionError,
+  sessionTip,
   type Video,
   type Options,
 } from "./media";
@@ -138,15 +139,36 @@ async function main() {
         file: prefs,
       });
     }
-    case "browsers":
-      return say({ available: browsers(), preference: config().browser });
+    case "browsers": {
+      const start = performance.now();
+      const available = browsers();
+      const elapsedMs = Math.round((performance.now() - start) * 1000) / 1000;
+      const preference = config().browser;
+      const automatic = available.filter((name) => !name.startsWith("chrome:"));
+      const hint =
+        "Detection checks profile locations only. Sign-in is unverified. A session can save a failed public retry, but loading cookies can also add time.";
+      return say(
+        { available, preference, automatic, elapsedMs, hint },
+        [
+          "Session preference  " + preference,
+          "Detected in " + elapsedMs + " ms",
+          ...available.map((name) => "  --browser " + name),
+          ...(!available.length
+            ? ["  No supported profiles detected. Public mode is available."]
+            : []),
+          hint,
+          "Use --browser NAME once or tyt config --browser NAME to remember it. Auto excludes Google Chrome. Use none to turn sessions off.",
+        ].join("\n"),
+      );
+    }
     case "login": {
       const url = "https://www.youtube.com/";
       return say(
-        { url, action: "Sign in with your chosen browser and retry." },
-        "Sign in at " +
+        { url, action: sessionTip },
+        "If a video requires sign-in, sign in yourself at " +
           url +
-          " using your selected browser, then retry. Cookies stay in the browser.",
+          " in a browser you choose. " +
+          sessionTip,
       );
     }
     case "doctor":
@@ -177,6 +199,7 @@ async function main() {
       ];
       // Upgrade only known, unmodified stock skills.
       const previous = new Set([
+        "7f69d8c9708b6b661c8c4404194bde5718cd2a9fb4dc6aa7225c829d328440fb",
         "db10e58f3d711d610a3a7be5fab0cd2fdf4941c462d33b0f3c456a6ced09996b",
         "f7c674434bc8a52fbd54fd1022d82f6de6bb2cfe3a8b276e30836bc1888eaf10",
         "17791ff19d633b7d94fd0ca0fff5d6a44d0af7af0daae6e41fb99b20c0fe363a",

@@ -30,7 +30,7 @@ Keep automation headless. Run `tyt examples` to demonstrate usage and read `tyt 
 
 ## Quickstart
 
-**tyt never launches a browser automatically.** [CLI quick reference](docs/cli.md) · [All flags](src/args.ts)
+**tyt defaults to public access and never launches a browser automatically.** [CLI quick reference](docs/cli.md) · [All flags](src/args.ts)
 
 
 ```sh
@@ -48,7 +48,7 @@ tyt examples
 Review the [shell](install.sh) or [PowerShell](install.ps1) installer first, or grab a [native executable](https://github.com/fire17/tyt/releases/latest). Put `~/.local/bin` on your PATH to use the short command in future terminals. For the optional picker, run `tyt ui`, open the printed link manually and stop the server with Ctrl+C.
 
 > [!IMPORTANT]
-> Zero package dependencies. The native executable includes Bun. On first use it finds or downloads yt-dlp, Node, and, for conversions and merges, FFmpeg and ffprobe. The installer preflights all four. For a machine without those tools or a package manager, you can also [make a self-contained copy](#standalone-build).
+> Zero package dependencies. The native executable includes Bun. The installer only fetches tyt and its checksum. Ordinary public search can work in Bun alone. For extraction, tyt finds or downloads yt-dlp and Node. Merging and conversion can also require FFmpeg and ffprobe. Run `tyt doctor` to prepare the tools up front. For a machine without those tools or a package manager, you can also [make a self-contained copy](#standalone-build).
 
 ## Search and save
 
@@ -115,7 +115,7 @@ UHQ means the best audio-only source ranked by yt-dlp, preserving the original c
 | [Save original audio](#original-audio) | `tyt get ID -q uhq` |
 | [Set a folder](#folders) | `tyt config --dir ~/Videos` |
 | [Save once with extras](#folders) | `tyt get ID -d ./project --thumbnail --subs en,es` |
-| [Use Chrome](#sessions) | `tyt config --browser chrome:Default` |
+| [Find optional sessions](#sessions) | `tyt browsers` |
 | [Check the tools](#recovery) | `tyt doctor --fix` |
 
 ## Folders
@@ -124,9 +124,21 @@ The initial folder is `~/Downloads`. `--dir` on a transfer affects that transfer
 
 ## Sessions
 
-Auto mode searches without cookies first. For video extraction, it prefers the last successful default profile or Chrome Default, tries public access, and can try other detected default browsers after a session error. An OS keychain prompt may appear. `tyt browsers` lists candidates. Set `--browser none` for public access only or `--browser "chrome:Profile 2"` to pin a specific profile. A pinned session never switches accounts.
+Public access is the default. No browser, session, extension or browser automation is required for public results. Bun can list ordinary YouTube videos directly. Ambiguous or incomplete pages use yt-dlp. Some videos, networks and accounts require sign-in even for videos that appear in search.
 
-`tyt login` prints the sign-in URL. tyt reads existing sessions without launching the browser. Sign in yourself in the intended profile, then retry. Browser and OS restrictions can prevent cookie access. tyt delegates browser session reading to yt-dlp and saves only a profile name. Normal tyt commands ignore your ordinary yt-dlp configuration. The explicit `raw` command uses it. Use only material you have permission to access and save.
+```sh
+tyt browsers                        # List potential sources without reading cookies
+tyt info VIDEO_ID -b firefox        # Check one chosen session on a specific video
+tyt play VIDEO_ID -b auto           # Allow supported profiles except Google Chrome
+tyt config --browser firefox        # Remember an explicit choice
+tyt config --browser none           # Return to public access
+```
+
+A working session can avoid a failed public attempt. Reading a profile can also slow startup or trigger an OS permission prompt. Use `--browser NAME` for a single request. The installed browser never opens. Internet access and the ability to read a particular session are separate requirements. `tyt browsers --json` reports candidates, the automatic selection list, the current preference and detection time. It does not verify sign-in.
+
+Explicit `auto` searches publicly first. For extraction it can try the last successful eligible profile, public access and other detected profiles after session errors. Google Chrome is excluded even if it was previously remembered. Select `--browser chrome:Default` explicitly to use that profile. Named profiles never switch accounts. Older saved `auto` settings need a fresh `tyt config -b auto` because earlier releases could save that setting when changing only the folder. Existing named settings remain in effect. Use `--browser none` to override any saved preference.
+
+`tyt login` only prints guidance. When requested, yt-dlp reads the selected browser session and tyt can remember the profile name. Normal commands ignore native yt-dlp configuration. `tyt raw` honors it. Use only material you have permission to access and save.
 
 ## Faster starts
 
@@ -139,7 +151,7 @@ tyt play 5oULEuOoRd0 -a
 
 Run `play` directly. Bun checks YouTube’s public player response for the selected on-demand video. It tries the top matching video and original audio tracks, verifies their opening ranges in parallel and hands those bytes to ffplay. A missing top rendition, ambiguous audio selection or refused range sends playback to yt-dlp. A low-resolution preview cannot stand in for the requested tracks.
 
-In auto mode an available browser-backed yt-dlp lookup can start alongside Bun. tyt cancels that lookup if the direct tracks work. Use `--browser none` for public access only. Pinned profiles, exact format IDs and MP4 compatibility use yt-dlp directly. Public page requests never carry browser cookies. Sign-in and source resolution can still take several seconds.
+If yt-dlp and Node are installed, public extraction can start alongside Bun. Opting into auto mode can also start a browser-backed lookup. tyt cancels that lookup if the direct tracks work. Use `--browser none` for public access only. Pinned profiles, exact format IDs and MP4 compatibility use yt-dlp directly. Public page requests never carry browser cookies. Sign-in and source resolution can still take several seconds.
 
 For `play "words" -1`, auto and public modes can read the first ordinary video from YouTube’s public results. An ambiguous page falls back to yt-dlp search. A pinned browser profile always uses yt-dlp. Rankings may vary by search method, region and time. Use a video ID to repeat a specific selection.
 
@@ -149,11 +161,11 @@ On macOS and Linux, the native executable can use an already running Chrome prof
 
 1. Run `tyt chrome setup` to register the local host for your user and write the bundled extension files. Keep the executable at its installed path.
 2. In the Chrome profile you want, visit `chrome://extensions`. Enable Developer mode, choose **Load unpacked**, and select the printed extension folder. Load it in only one profile.
-3. Run `tyt chrome status` and check for `"connected": true`. Click the tyt extension to reconnect if necessary. Use normal `tyt play` commands with the default `auto` setting.
+3. Run `tyt chrome status` and check for `"connected": true`. Click the tyt extension to reconnect if necessary. Use `tyt play VIDEO_ID --browser chrome` to select the connection explicitly. Public mode and `auto` both skip it.
 
 The extension requests native messaging and access to `https://www.youtube.com/*`. It has no cookie, tab or history permissions. Only the selected video ID and a request number go to Chrome. Chrome requests the watch page and passes limited track information to Bun over a private local connection. [Browser cookie settings](https://developer.chrome.com/docs/extensions/develop/concepts/storage-and-cookies) can affect sign-in. The extension does not forward cookie values or page HTML. The separate yt-dlp fallback may still use the configured browser session.
 
-Search stays public in auto mode. If Chrome is closed, the extension is disconnected or the tracks are incomplete, tyt can still use the regular playback path. Even signed-in pages may list high resolutions without direct media links. tyt keeps the requested quality. Use `--browser none` to skip both the Chrome connection and browser-backed extraction. To disconnect, run `tyt chrome remove` and remove the extension in Chrome. The extension folder remains on disk.
+When `--browser chrome` is selected, search uses yt-dlp. If Chrome is closed or the direct tracks are unavailable, yt-dlp can still try the selected Chrome session. Even signed-in pages may list high resolutions without direct media links. tyt keeps the requested quality. Use `--browser none` to skip both the Chrome connection and browser-backed extraction. To disconnect, run `tyt chrome remove` and remove the extension in Chrome. The extension folder remains on disk.
 
 ### Check startup time
 

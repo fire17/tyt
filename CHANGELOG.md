@@ -1,5 +1,11 @@
 # Release history
 
+## 1.9.0 · 2026-12-26
+
+- Default to public access. Reconfirm legacy `auto` by setting it again. Explicit named session preferences are preserved. Google Chrome and its optional extension require explicit selection.
+- List potential sessions with `tyt browsers`. Only location checks run. Availability does not imply a valid YouTube login.
+- Install the native CLI first and fetch helpers only when needed. Read ordinary public search results directly in Bun. Fall back to yt-dlp for ambiguous pages. Let installed anonymous extraction start during playback lookup and stop without requesting a browser when sign-in is required.
+
 ## 1.8.0 · 2026-12-26
 
 - Add an optional connection to an already running Chrome profile for native playback on macOS and Linux. Chrome makes a signed-in YouTube watch request. Bun checks the selected tracks. No cookie export or browser launch is needed.

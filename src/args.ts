@@ -57,17 +57,20 @@ Automation & setup
       --fresh                    Refresh a search or selected source
       --headless                 Suppress prompts and terminal players
       --json                     Machine output, no interactive prompts
-  -b, --browser NAME             Cookie source (auto, chrome:Default, firefox, none)
+  -b, --browser NAME             Session source (none by default, auto or a name)
   tyt cache [status | clear]     Inspect or discard the private RAM cache
   tyt chrome setup|status|remove Optional Chrome connection on macOS and Linux
   tyt config [--dir PATH]        Show or change persistent settings
-  tyt config --browser NAME      Change the cookie source
-  tyt browsers | login           List profiles or print sign-in instructions
+  tyt config --browser NAME      Remember a session source or none to disable
+  tyt browsers                   List optional profiles without reading cookies
+  -b auto                        Try detected profiles except Google Chrome
+  tyt login                      Print optional sign-in instructions
   tyt doctor [--fix] | update    Check helpers or refresh versions
   tyt skill install              Install or update the optional Codex skill
   tyt examples                   Show common commands
   -h, --help    -V, --version
 
+A session may avoid a failed public retry. Loading cookies can also take time.
 tyt never opens a browser for you. Stop a link server with Ctrl+C.`;
 
 export const examples = `tyt search "design of experiments" -n 5
@@ -75,6 +78,7 @@ tyt "design of experiments" --first -q 720p
 tyt "design of experiments" --pick 1,3 -a
 tyt "https://www.youtube.com/watch?v=5oULEuOoRd0" -q 1080p -d ./clips
 tyt -F 5oULEuOoRd0
+tyt browsers
 tyt --info 5oULEuOoRd0 --json
 tyt warm 5oULEuOoRd0
 tyt play 5oULEuOoRd0

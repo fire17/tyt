@@ -6,7 +6,7 @@
 | No TTY or JSON mode | Never prompt or pick a search hit implicitly | Supply a video URL or pass explicit indices |
 | Missing or broken tool | Probe the binary, stage a verified replacement in user storage | Set TYT_OFFLINE=1 to disable tool downloads |
 | Old extractor | Check stable releases daily and refresh once after extractor failures | Run tyt update immediately |
-| Locked browser or expired session | Try the public route and supported default profiles in auto mode | Set a specific profile, run tyt login, finish sign-in and retry |
+| Locked browser or expired session | Default to public access. Only use browser sessions on request. Auto excludes Google Chrome | Set a specific profile, run tyt login, finish sign-in and retry |
 | Private video or region limit | Report the service error | Use an account with legitimate access |
 | Interrupted transfer or existing file | Resume partial work and protect completed files | Change the destination for a second copy |
 | Corrupt preferences | Stop and show the file path | Move it aside and run tyt config |
