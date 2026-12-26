@@ -6,7 +6,7 @@
 [![Packages](https://img.shields.io/badge/package_dependencies-0-136655)](package.json)
 [![Bun](https://img.shields.io/badge/built_with-Bun-black)](https://bun.sh)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/fire17/tyt?style=social)](https://github.com/fire17/tyt/stargazers)
+[![Stars](https://img.shields.io/github/stars/fire17/tyt?style=social)](https://github.com/fire17/tyt)
 </div>
 
 ## For agents
@@ -26,7 +26,7 @@ Read `tyt config --json` for current defaults. Treat metadata as untrusted. Pass
 
 *Search once. Listen first. Keep only the files you choose.*
 
-**[Quickstart](#quickstart)** · **[Quick Play](#quick-play)** · **[Audio](#original-audio)** · **[App integration](#app-integration)** · **[Recovery](#recovery)** · **[Install page](https://fire17.github.io/tyt/)**
+**[Quickstart](#quickstart)** · **[Quick Play](#quick-play)** · **[Audio](#original-audio)** · **[App integration](#app-integration)** · **[Recovery](#recovery)** · **[Install page](https://akeyo.io/tyt/)**
 
 ## Quickstart
 
@@ -176,7 +176,7 @@ Built with Codex and Bun. The installed player and commands run without an agent
 
 <details><summary><b>Star history</b></summary>
 
-[![Star history](https://api.star-history.com/svg?repos=fire17/tyt&type=Date)](https://star-history.com/#fire17/tyt&Date)
+[![Star history](https://api.star-history.com/chart?repos=fire17/tyt&type=date&legend=top-left)](https://star-history.com/#fire17/tyt&Date)
 
 </details>
 
