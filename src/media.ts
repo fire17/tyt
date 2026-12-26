@@ -214,7 +214,7 @@ function playbackArgs(tools: Tools) {
 }
 async function run(
   tools: Tools,
-  source: string,
+  source: string | Promise<string | undefined>,
   args: string[],
   opt: Options,
   mode: string,
@@ -240,8 +240,9 @@ async function run(
     ...(mode === "none" ? [] : ["--cookies-from-browser", mode]),
     ...(sink ? playbackArgs(tools) : []),
     ...args,
-    "--",
-    source,
+    ...(typeof source === "string"
+      ? ["--", source]
+      : ["--load-info-json", "-"]),
   ];
   const env = {
     ...process.env,
@@ -257,7 +258,7 @@ async function run(
   opt.signal?.throwIfAborted();
   const proc = Bun.spawn(cmd, {
     env,
-    stdin: "ignore",
+    stdin: typeof source === "string" ? "ignore" : "pipe",
     stdout: "pipe",
     stderr: "pipe",
     detached: group && process.platform !== "win32",
@@ -288,6 +289,23 @@ async function run(
     proc.kill();
   };
   if (group) opt.signal!.addEventListener("abort", stop, { once: true });
+  // With a pending search, yt-dlp can initialize before the ID is known.
+  // Supply only our own URL record. No response JSON or search text crosses
+  // this boundary. Cancel the waiting subprocess on misses or cached hits.
+  if (typeof source !== "string") {
+    const feed = async () => {
+      const url = await source;
+      const writer = proc.stdin;
+      if (!url || !writer || typeof writer === "number" || opt.signal?.aborted)
+        return stop();
+      writer.write(
+        JSON.stringify({ _type: "url", ie_key: "Youtube", url: video(url) }) +
+          "\n",
+      );
+      await writer.end();
+    };
+    void feed().catch(stop);
+  }
   const stdout = async () => {
     if (sink) {
       try {
@@ -400,7 +418,15 @@ function validateSearch(query: string, limit: number) {
   )
     throw Error("Use a search phrase and a limit from 1 to 25.");
 }
-export async function firstForPlayer(query: string, opt: Options) {
+export type PlaybackTarget = {
+  url: string;
+  pending?: Promise<string | undefined>;
+  saved?: ReturnType<typeof compact>;
+};
+export async function firstForPlayer(
+  query: string,
+  opt: Options,
+): Promise<PlaybackTarget> {
   validateSearch(query, 1);
   opt.signal?.throwIfAborted();
   const mode = browser(opt.browser ?? config().browser);
@@ -408,19 +434,37 @@ export async function firstForPlayer(query: string, opt: Options) {
     const key = lookupKey("search", query.trim(), opt);
     if (!opt.fresh) {
       const recent = await cachedJson(key);
-      if (recent?.items?.[0]?.id) return video(recent.items[0].id);
-      const id = recent?.first;
-      if (typeof id === "string" && /^[\w-]{11}$/.test(id)) return video(id);
+      const id = recent?.items?.[0]?.id ?? recent?.first;
+      if (typeof id === "string" && /^[\w-]{11}$/.test(id))
+        return { url: video(id) };
     }
-    const id = await publicFirst(query.trim(), opt.signal);
-    if (id) {
-      void rememberJson(key, { first: id }, 90000).catch(() => {});
-      return video(id);
+    const profile = directProfile(mode, opt);
+    const result = publicFirst(query.trim(), opt.signal).then(async (id) => {
+      if (!id) return;
+      const url = video(id);
+      const saved = profile ? await playbackHit(url, opt) : undefined;
+      return { id, url, saved };
+    });
+    const pending = profile
+      ? extractForPlay(
+          result.then(
+            (row) => (row?.saved ? undefined : row?.url),
+            () => undefined,
+          ),
+          opt,
+          profile,
+        )
+      : undefined;
+    const row = await result;
+    opt.signal?.throwIfAborted();
+    if (row) {
+      void rememberJson(key, { first: row.id }, 90000).catch(() => {});
+      return { url: row.url, saved: row.saved, pending };
     }
   }
   const result = (await search(query, 1, opt))[0];
   if (!result) throw Error("No matching videos.");
-  return result.url;
+  return { url: result.url };
 }
 export async function search(query: string, limit = 6, opt: Options = {}) {
   validateSearch(query, limit);
@@ -491,41 +535,68 @@ export async function retainedVideo(
     ? hit
     : undefined;
 }
-// Native playback only needs the selected media. Try yt-dlp's first
-// authenticated player once and leave the complete inspection cache intact.
-export async function playbackVideo(input: string, opt: Options = {}) {
-  const url = video(input);
-  opt.signal?.throwIfAborted();
-  const mode = browser(opt.browser ?? config().browser);
-  const profile = candidates(mode, false)[0];
-  if (
-    profile === "none" ||
+function directProfile(mode: string, opt: Options) {
+  const name = candidates(mode, false)[0];
+  return name === "none" ||
     opt.quality?.startsWith("format:") ||
     opt.quality === "mp4"
-  )
-    return inspect(url, opt);
-  if (!opt.fresh) {
-    const hit = await retainedVideo(url, opt, true);
-    if (
-      hit &&
-      (!hit.playbackOnly || usableForPlayback(hit, url.slice(-11), opt.quality))
-    )
-      return hit;
-  }
-  const tools = await prepare(false, false, true);
+    ? undefined
+    : name;
+}
+// Let yt-dlp handle the session and player. Skip the watch HTML for playback
+// only. Titles, captions and exact source inspection still use the full path.
+async function extractForPlay(
+  source: string | Promise<string | undefined>,
+  opt: Options,
+  profile: string,
+) {
   try {
-    const output = await run(
+    const tools = await prepare(false, false, true);
+    return await run(
       tools,
-      url,
+      source,
       [
         "--extractor-args",
-        "youtube:player_client=tv_downgraded;player_skip=configs,initial_data;skip=translated_subs",
+        "youtube:player_client=tv_downgraded;player_skip=webpage,initial_data;skip=translated_subs",
         "--print",
         "%(.{id,title,channel,duration,thumbnail,live_status,is_live,is_upcoming,formats})j",
       ],
       opt,
       profile,
     );
+  } catch {
+    // Unsupported extractor options or incomplete results use normal discovery.
+    return undefined;
+  }
+}
+async function playbackHit(url: string, opt: Options) {
+  if (opt.fresh) return;
+  const hit = await retainedVideo(url, opt, true);
+  if (
+    hit &&
+    (!hit.playbackOnly || usableForPlayback(hit, url.slice(-11), opt.quality))
+  )
+    return hit;
+}
+export async function playbackVideo(
+  input: string | PlaybackTarget,
+  opt: Options = {},
+) {
+  const url = video(typeof input === "string" ? input : input.url);
+  opt.signal?.throwIfAborted();
+  const mode = browser(opt.browser ?? config().browser);
+  const profile = directProfile(mode, opt);
+  if (!profile) return inspect(url, opt);
+  const pending = typeof input === "string" ? undefined : input.pending;
+  const hit =
+    typeof input !== "string" && pending
+      ? input.saved
+      : await playbackHit(url, opt);
+  if (hit) return hit;
+  const output = await (pending ?? extractForPlay(url, opt, profile));
+  opt.signal?.throwIfAborted();
+  if (!output) return inspect(url, opt);
+  try {
     const raw = compact(JSON.parse(output.split("\n", 1)[0]));
     if (usableForPlayback(raw, url.slice(-11), opt.quality)) {
       if (mode === "auto")

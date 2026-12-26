@@ -46,9 +46,20 @@ tyt play "design of experiments" -1 -q 720p
 tyt play 5oULEuOoRd0 -a
 ```
 
-Run `play` directly, even on the first request. When a browser profile is available, tyt tries one yt-dlp player lookup and starts ffplay while the selected tracks connect. Exact format IDs and MP4 compatibility use the full lookup. A missing track or unsupported response falls back to normal extraction. Network access, session checks and decoding can still take several seconds.
+Run `play` directly, even on the first request. When a browser profile is available, native playback requests the stream list directly through yt-dlp without loading the full watch page. For first-result playback in auto mode, yt-dlp can initialize the existing session while Bun searches. The search request carries no browser cookies. Only the selected video URL goes to the waiting extractor. ffplay starts while the selected tracks connect. Exact format IDs and MP4 compatibility use the full lookup. A missing track or unsupported response falls back to normal extraction. Network access, session checks and decoding can still take several seconds.
 
 For `play "words" -1`, auto and public modes can read the first ordinary video from YouTube’s public results. An ambiguous page falls back to yt-dlp search. A pinned browser profile always uses yt-dlp. Rankings may vary by search method, region and time. Use a video ID to repeat a specific selection.
+
+### Check startup time
+
+```sh
+tyt play 5oULEuOoRd0 --fresh --timings
+tyt play "design of experiments" -1 --fresh --timings
+```
+
+`--fresh` skips stored search and playback results. `--timings` prints cumulative milliseconds on stderr from tyt startup. `selected` identifies the video, `resolved` means the sources are ready and `buffered` means opening bytes have arrived. `playing` requires two increasing ffplay clock readings. If the direct source fails, `fallback` marks the switch to the ordinary yt-dlp stream. The clock measures decoder progress. Actual display and speaker latency can vary.
+
+### Optional preloading
 
 Apps that know the next selection can optionally prepare it in advance.
 

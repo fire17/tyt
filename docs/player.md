@@ -2,6 +2,24 @@
 
 Run one tyt process per media item. Any number of local controllers can share its position, volume and play state. The controllers send commands to the same ffplay instance. There is no automatic browser launch.
 
+## Direct playback from Bun
+
+Use `play` for an ffplay session without the Mini controller. The first argument can be a URL or an ID. Set `first: true` to treat it as search text. In auto mode this lets the search and local extractor start together.
+
+```ts
+import { play } from "./src/client"
+const start = performance.now()
+await play("design of experiments", {
+  first: true,
+  fresh: true,
+  onStage(stage) {
+    console.log(stage, Math.round(performance.now() - start), "ms")
+  }
+})
+```
+
+`onStage` can report `selected`, `resolved`, `buffered`, `fallback` and `playing`. Only `playing` confirms an advancing decoder clock. No media links or credentials appear in these events. For independent seeking, volume control and shared state, use Mini.
+
 ## Try Mini
 
 ```sh

@@ -38,6 +38,7 @@ Inputs & actions   Flags can go before or after the input
       --volume 0-100             Set mini volume (default 70)
       --paused                   Start mini paused (automatic in JSON mode)
       --fullscreen               Start video in fullscreen
+      --timings                  Show startup stages through ffplay progress
       --link                     Return a private link instead of starting ffplay
       --stdout                   Pipe media bytes to another program
       --download                 Request a download explicitly
@@ -112,6 +113,7 @@ export function parse(argv: string[]) {
       volume: { type: "string" },
       paused: { type: "boolean" },
       fullscreen: { type: "boolean" },
+      timings: { type: "boolean" },
       search: { type: "boolean", short: "s" },
       url: { type: "string", short: "u" },
       list: { type: "boolean", short: "l" },
@@ -235,6 +237,18 @@ export function parse(argv: string[]) {
   if (actions.size) cmd = [...actions][0];
   if (cmd === "quick" && v.search) cmd = "search";
   if (cmd === "search" && v.pick) cmd = "get";
+  if (
+    v.timings &&
+    (cmd !== "play" ||
+      v.mini ||
+      v.stdout ||
+      v.link ||
+      v["no-open"] ||
+      v.json ||
+      v.headless ||
+      process.env.TYT_HEADLESS === "1")
+  )
+    throw Error("Use --timings with direct ffplay playback.");
   if (v.preload && !v.mini) throw Error("Use --preload with tyt mini.");
   if ((v.start !== undefined || v.volume !== undefined || v.paused) && !v.mini)
     throw Error("Use --start, --volume and --paused with tyt mini.");

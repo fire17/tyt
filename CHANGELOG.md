@@ -1,5 +1,11 @@
 # Release history
 
+## 1.6.0 · 2026-12-26
+
+- Start first-result search and local yt-dlp session setup concurrently in auto mode. Stop the waiting extractor when search fails or playback data is already available.
+- Skip the watch page on the native playback path for browser sessions. Keep full discovery for exact IDs, MP4 compatibility and missing tracks.
+- Add `tyt play --timings` and optional `first` and `onStage` arguments to the Bun player. Playback confirmation requires an advancing ffplay clock.
+
 ## 1.5.0 · 2026-12-26
 
 - Reduce first-play work for browser-backed native playback and fetch track starts while ffplay initializes. Run due update checks concurrently when the required helpers are already installed.

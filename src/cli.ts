@@ -6,7 +6,6 @@ import { browsers, config, save, prefs, home, atomic } from "./config";
 import { version, prepare } from "./tools";
 import {
   search,
-  firstForPlayer,
   info,
   download,
   stream,
@@ -174,6 +173,7 @@ async function main() {
       ];
       // Upgrade only known, unmodified stock skills.
       const previous = new Set([
+        "17791ff19d633b7d94fd0ca0fff5d6a44d0af7af0daae6e41fb99b20c0fe363a",
         "0e402bab6314856e07032ce9f184afc374ee17c5e14c3db254c6d8fc4d322190",
         "28852e5a88a408eea3896b3715f1cb5bd34ee8828135e71a2aa43718e6a3c90f",
         "6b4403b7d53f5d4427c196e18b19b5051ed68cb4adbabc7723add7554f5ddaf7",
@@ -217,8 +217,9 @@ async function main() {
     !headless &&
     !v.link &&
     !v["no-open"];
-  if (byQuery && nativePlay && v.first && !v.limit) {
-    links = [await firstForPlayer(query, opt)];
+  const playQuery = byQuery && nativePlay && !!v.first && !v.limit;
+  if (playQuery) {
+    links = [query];
   } else if (byQuery) {
     if (
       !v.pick &&
@@ -283,7 +284,7 @@ async function main() {
   if (cmd === "play") {
     if (links.length !== 1)
       throw Error("Quick Play takes one video at a time.");
-    const input = video(links[0]);
+    const input = playQuery ? query : video(links[0]);
     if (v.mini)
       return mini(
         input,
@@ -305,7 +306,24 @@ async function main() {
           ? "Starting audio · Ctrl+C to stop"
           : "Starting ffplay · Space to pause · F for fullscreen · Q to quit",
       );
-      return play(input, opt, v.fullscreen);
+      return play(
+        input,
+        {
+          ...opt,
+          first: playQuery,
+          onStage: v.timings
+            ? (stage) =>
+                console.error(
+                  "tyt · " +
+                    stage +
+                    " · " +
+                    Math.round(performance.now()) +
+                    " ms",
+                )
+            : undefined,
+        },
+        v.fullscreen,
+      );
     }
     const url = serve({ input, quality: v.quality || "best" }, v.browser);
     say(

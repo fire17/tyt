@@ -1,18 +1,26 @@
+import { clockReader, logArgs, type Mark } from "./playtime";
 import {
   playbackVideo,
   inspect,
   retainedVideo,
   SessionError,
   type Options,
+  type PlaybackTarget,
 } from "./media";
 import { selectTrack, miniArgs } from "./session";
 import { trackReader } from "./prefix";
 import { cacheKey, cached } from "./cache";
 
-async function resolve(input: string, options: Options, warmOnly = false) {
+async function resolve(
+  input: PlaybackTarget,
+  options: Options,
+  warmOnly = false,
+) {
   const urls = new Map<string, string>();
   const tracks = selectTrack(
-    await (warmOnly ? inspect : playbackVideo)(input, options),
+    warmOnly
+      ? await inspect(input.url, options)
+      : await playbackVideo(input, options),
     urls,
     options.quality || "best",
   );
@@ -35,7 +43,7 @@ async function resolve(input: string, options: Options, warmOnly = false) {
 export async function warm(input: string, options: Options = {}) {
   if (process.env.TYT_CACHE === "0")
     throw Error("Caching is disabled. Unset TYT_CACHE to warm playback.");
-  const { tracks, urls, close } = await resolve(input, options, true);
+  const { tracks, urls, close } = await resolve({ url: input }, options, true);
   close();
   const kept = await retainedVideo(input, options);
   const retained = await Promise.all(
@@ -64,9 +72,10 @@ export async function warm(input: string, options: Options = {}) {
 // ffplay builds without the lavfi input device.
 export async function quickPlay(
   player: string,
-  input: string,
+  input: PlaybackTarget,
   options: Options,
   fullscreen: boolean,
+  mark?: Mark,
 ) {
   let data: Awaited<ReturnType<typeof resolve>>;
   try {
@@ -81,10 +90,16 @@ export async function quickPlay(
   try {
     // Start both connections while ffplay loads its codecs. The server reads
     // the same promises, so each track is requested just once.
+    mark?.("resolved");
     let unavailable = false;
-    void reader.load().catch(() => {
-      unavailable = true;
-    });
+    void reader.load().then(
+      () => {
+        if (!options.signal?.aborted) mark?.("buffered");
+      },
+      () => {
+        unavailable = true;
+      },
+    );
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -135,8 +150,7 @@ export async function quickPlay(
               ...(fullscreen ? ["-fs"] : []),
             ]),
         "-autoexit",
-        "-loglevel",
-        "error",
+        ...logArgs(!!mark),
         "-analyzeduration",
         "100000",
         "-probesize",
@@ -152,10 +166,14 @@ export async function quickPlay(
     );
     const t = Date.now();
     let failed = false;
+    const clock = mark && clockReader(mark);
+    const decoder = new TextDecoder();
     for await (const chunk of child.stderr) {
+      const line = decoder.decode(chunk, { stream: true });
+      clock?.(line);
       if (
         /invalid data|not found|no such filter|unknown input|failed to open|error opening|error processing|unrecognized option|could not open/i.test(
-          new TextDecoder().decode(chunk),
+          line,
         )
       )
         failed = true;

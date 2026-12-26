@@ -1,16 +1,20 @@
-import { stream, type Options } from "./media";
+import { clockReader, logArgs, type Mark } from "./playtime";
+import { stream, firstForPlayer, video, type Options } from "./media";
 import { playerPath } from "./ffplay";
 export { playerPath } from "./ffplay";
 import { quickPlay } from "./quick";
-export function playerArgs(quality = "best", fullscreen = false) {
+export function playerArgs(
+  quality = "best",
+  fullscreen = false,
+  timed = false,
+) {
   const audio = quality === "uhq" || quality === "audio";
   return [
     ...(audio
       ? ["-nodisp"]
       : ["-window_title", "tyt · " + quality, ...(fullscreen ? ["-fs"] : [])]),
     "-autoexit",
-    "-loglevel",
-    "error",
+    ...logArgs(timed),
     "-analyzeduration",
     "500000",
     "-probesize",
@@ -24,7 +28,7 @@ export function playerArgs(quality = "best", fullscreen = false) {
 // a black window or a process waiting for input. Closing the window aborts yt-dlp.
 export async function play(
   input: string,
-  options: Options = {},
+  options: Options & { first?: boolean; onStage?: Mark } = {},
   fullscreen = false,
 ) {
   const player = playerPath();
@@ -36,11 +40,12 @@ export async function play(
   const signal = options.signal
     ? AbortSignal.any([options.signal, abort.signal])
     : abort.signal;
+  const mark = options.onStage;
   const launch = () =>
-    Bun.spawn([player, ...playerArgs(options.quality, fullscreen)], {
+    Bun.spawn([player, ...playerArgs(options.quality, fullscreen, !!mark)], {
       stdin: "pipe",
       stdout: "ignore",
-      stderr: "inherit",
+      stderr: mark ? "pipe" : "inherit",
     });
   const state: { child?: ReturnType<typeof launch> } = {};
   let ended = false;
@@ -53,14 +58,34 @@ export async function play(
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
   try {
-    if (await quickPlay(player, input, { ...options, signal }, fullscreen))
-      return;
+    const request = { ...options, signal };
+    const target = options.first
+      ? await firstForPlayer(input, request)
+      : { url: video(input) };
+    mark?.("selected");
+    if (await quickPlay(player, target, request, fullscreen, mark)) return;
     signal.throwIfAborted();
+    mark?.("fallback");
     await stream(
-      input,
+      target.url,
       async (chunk) => {
         if (!state.child) {
           state.child = launch();
+          const errors = state.child.stderr;
+          if (mark && errors && typeof errors !== "number") {
+            mark("buffered");
+            const clock = clockReader(mark);
+            const decoder = new TextDecoder();
+            void errors
+              .pipeTo(
+                new WritableStream({
+                  write(bytes) {
+                    clock(decoder.decode(bytes, { stream: true }));
+                  },
+                }),
+              )
+              .catch(() => {});
+          }
           state.child.exited.then(() => {
             if (!ended) abort.abort();
           });
