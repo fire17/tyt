@@ -74,3 +74,25 @@ test("UI and player return loopback links and cannot open a browser through the 
     }
   }
 }, 30000);
+
+import { parseTag, checksum, fallbackRelease } from "../src/release";
+test("rate-limited setup verifies publisher, version, filename and checksum", async () => {
+  const link = "https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12";
+  expect(parseTag("yt-dlp/yt-dlp", link)).toBe("2026.12.12");
+  expect(() => parseTag("fire17/tyt", link)).toThrow();
+  expect(() => parseTag("yt-dlp/yt-dlp", link + "/other")).toThrow();
+  const hash = "a".repeat(64);
+  expect(
+    checksum(
+      "yt-dlp_macos",
+      "b".repeat(64) + "  yt-dlp\n" + hash + "  yt-dlp_macos",
+    ),
+  ).toBe("sha256:" + hash);
+  expect(checksum("tyt-linux-x64", hash + "\n")).toBe("sha256:" + hash);
+  expect(() => checksum("yt-dlp_macos", hash + "  yt-dlp")).toThrow();
+  expect(() => checksum("tyt", "nope")).toThrow();
+  const ff = await fallbackRelease("eugeneware/ffmpeg-static");
+  expect(ff.assets).toHaveLength(10);
+  for (const asset of ff.assets)
+    expect(asset.digest).toMatch(/^sha256:[a-f0-9]{64}$/);
+});

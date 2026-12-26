@@ -15,3 +15,5 @@
 
 The release installer manages its own executable. The explicit raw command uses native settings. A source checkout stays on the commit you selected.
 The updater trusts the named upstream GitHub release accounts and the official Node distribution over HTTPS. Digests detect incomplete or mismatched assets. They do not protect against a compromised publisher.
+
+When GitHub's anonymous API is rate-limited, tyt reads the public release tags and checksums for tyt and yt-dlp. Missing FFmpeg tools can bootstrap from a pinned release. Existing FFmpeg builds stay in place until regular checks resume. No GitHub credentials are required. On older releases, rerun the public installer to upgrade if the API is unavailable.

@@ -8,11 +8,10 @@ import {
 import { join, dirname, resolve } from "node:path";
 import { root, win, home, atomic, binary, bundle, offline } from "./config";
 import { version } from "../package.json";
+import { fallbackRelease, checksum, type Release } from "./release";
 export { version };
 const state = join(root, "checked.json"),
   day = 86400000;
-type Asset = { name: string; digest: string; browser_download_url: string };
-type Release = { tag_name: string; assets: Asset[] };
 async function remote(url: string, timeout = 15000) {
   const r = await fetch(url, {
     signal: AbortSignal.timeout(timeout),
@@ -21,10 +20,19 @@ async function remote(url: string, timeout = 15000) {
   if (!r.ok) throw Error(new URL(url).hostname + " returned HTTP " + r.status);
   return r;
 }
-const latest = async (repo: string): Promise<Release> =>
-  (await (
-    await remote("https://api.github.com/repos/" + repo + "/releases/latest")
-  ).json()) as Release;
+async function latest(repo: string): Promise<Release> {
+  const r = await fetch(
+    "https://api.github.com/repos/" + repo + "/releases/latest",
+    {
+      signal: AbortSignal.timeout(15000),
+      headers: { "user-agent": "tyt/" + version },
+    },
+  );
+  if (r.ok) return (await r.json()) as Release;
+  await r.body?.cancel();
+  if (r.status === 403 || r.status === 429) return fallbackRelease(repo);
+  throw Error("GitHub release lookup returned HTTP " + r.status);
+}
 export function verify(bytes: Uint8Array, digest: string) {
   if (
     "sha256:" + new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !==
@@ -39,6 +47,14 @@ async function download(url: string, digest: string) {
 }
 async function asset(release: Release, name: string) {
   const a = release.assets.find((a) => a.name === name);
+  if (!a && release.fallback && release.assets.length === 0) {
+    const file = name.startsWith("tyt") ? name + ".sha256" : "SHA2-256SUMS";
+    const digest = checksum(
+      name,
+      await (await remote(release.fallback + file)).text(),
+    );
+    return download(release.fallback + name, digest);
+  }
   if (!a?.digest) throw Error("No verified release for " + name);
   return download(a.browser_download_url, a.digest);
 }
@@ -238,7 +254,10 @@ export async function prepare(force = false, media = false): Promise<Tools> {
         return await replace(name, await node.load());
       }
       const r = await (ff ??= latest("eugeneware/ffmpeg-static"));
-      if (current && !newer(r.tag_name.replace(/^b/, ""), current.version))
+      if (
+        current &&
+        (r.fallback || !newer(r.tag_name.replace(/^b/, ""), current.version))
+      )
         return current;
       const file =
         name + "-" + process.platform + "-" + (win ? "x64" : process.arch);

@@ -1,5 +1,9 @@
 # Release history
 
+## 1.1.1 · 2026-12-26
+
+- Keep setup and update checks usable when the anonymous release API rate limit is exhausted. Validate publisher checksums and use a pinned FFmpeg build for first setup only.
+
 ## 1.1.0 · 2026-12-26
 
 - Removed automatic browser launches from login, the local picker and Quick Play. These commands now print links. The server cannot launch a browser.
