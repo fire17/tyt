@@ -1,6 +1,10 @@
+import { publicVideo, publicQuality } from "./public";
+import { config, offline } from "./config";
 import { clockReader, logArgs, type Mark } from "./playtime";
 import {
   playbackVideo,
+  playbackHit,
+  withBackup,
   inspect,
   retainedVideo,
   SessionError,
@@ -9,42 +13,94 @@ import {
 } from "./media";
 import { selectTrack, miniArgs } from "./session";
 import { trackReader } from "./prefix";
-import { cacheKey, cached } from "./cache";
+import { cacheKey, cached, cachedJson, rememberJson } from "./cache";
 
-async function resolve(
-  input: PlaybackTarget,
+function openTracks(
+  raw: unknown,
   options: Options,
-  warmOnly = false,
+  mode: "warm" | "bun" | "yt-dlp",
 ) {
+  options.signal?.throwIfAborted();
   const urls = new Map<string, string>();
-  const tracks = selectTrack(
-    warmOnly
-      ? await inspect(input.url, options)
-      : await playbackVideo(input, options),
-    urls,
-    options.quality || "best",
-  );
-  const reader = trackReader(urls, options.fresh, !warmOnly);
+  const tracks = selectTrack(raw, urls, options.quality || "best");
+  const reader = trackReader(urls, options.fresh, mode);
   const cancel = () => reader.close();
   options.signal?.addEventListener("abort", cancel, { once: true });
-  const close = () => {
-    options.signal?.removeEventListener("abort", cancel);
-    reader.close();
+  return {
+    tracks,
+    urls,
+    reader,
+    close() {
+      options.signal?.removeEventListener("abort", cancel);
+      reader.close();
+    },
   };
+}
+
+async function publicStart(url: string, options: Options, mode: string) {
+  const quality = options.quality || "best";
+  const id = url.slice(-11);
+  const key = cacheKey("bun-v1", mode, id, quality);
+  const hit = !options.fresh && (await cachedJson(key));
+  const raw =
+    hit && hit.id === id ? hit : await publicVideo(id, quality, options.signal);
+  if (!raw) return;
+  const opened = openTracks(raw, options, "bun");
+  // A URL is not proof that media is readable. Verify the selected tracks
+  // concurrently and hand those same opening ranges to ffplay.
+  const deadline = setTimeout(() => opened.reader.close(), 600);
   try {
+    await opened.reader.load();
     options.signal?.throwIfAborted();
-    if (warmOnly) await reader.load();
-    return { tracks, urls, reader, close };
-  } catch (e) {
-    close();
-    throw e;
+    if (!hit) void rememberJson(key, raw).catch(() => {});
+    return opened;
+  } catch (error) {
+    opened.close();
+    throw error;
+  } finally {
+    clearTimeout(deadline);
   }
+}
+async function resolve(input: PlaybackTarget, options: Options, mark?: Mark) {
+  const mode = options.browser ?? config().browser;
+  if (
+    !offline() &&
+    (mode === "none" || mode === "auto") &&
+    publicQuality(options.quality)
+  ) {
+    const hit = input.pending
+      ? input.saved
+      : await playbackHit(input.url, options);
+    if (hit) {
+      mark?.("cached");
+      return openTracks(hit, options, "yt-dlp");
+    }
+    const direct = publicStart(input.url, options, mode);
+    input = withBackup(input, options);
+    const opened = await direct.catch(() => undefined);
+    options.signal?.throwIfAborted();
+    if (opened) {
+      input.cancelPending?.();
+      mark?.("bun");
+      return opened;
+    }
+  }
+  mark?.("yt-dlp");
+  return openTracks(await playbackVideo(input, options), options, "yt-dlp");
 }
 export async function warm(input: string, options: Options = {}) {
   if (process.env.TYT_CACHE === "0")
     throw Error("Caching is disabled. Unset TYT_CACHE to warm playback.");
-  const { tracks, urls, close } = await resolve({ url: input }, options, true);
-  close();
+  const { tracks, urls, reader, close } = openTracks(
+    await inspect(input, options),
+    options,
+    "warm",
+  );
+  try {
+    await reader.load();
+  } finally {
+    close();
+  }
   const kept = await retainedVideo(input, options);
   const retained = await Promise.all(
     [...urls.values()].map((url) => cached(cacheKey("prefix-v1", url))),
@@ -79,7 +135,7 @@ export async function quickPlay(
 ) {
   let data: Awaited<ReturnType<typeof resolve>>;
   try {
-    data = await resolve(input, options);
+    data = await resolve(input, options, mark);
   } catch (e) {
     if (options.signal?.aborted || e instanceof SessionError) throw e;
     return false;

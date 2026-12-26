@@ -173,6 +173,7 @@ async function main() {
       ];
       // Upgrade only known, unmodified stock skills.
       const previous = new Set([
+        "f7c674434bc8a52fbd54fd1022d82f6de6bb2cfe3a8b276e30836bc1888eaf10",
         "17791ff19d633b7d94fd0ca0fff5d6a44d0af7af0daae6e41fb99b20c0fe363a",
         "0e402bab6314856e07032ce9f184afc374ee17c5e14c3db254c6d8fc4d322190",
         "28852e5a88a408eea3896b3715f1cb5bd34ee8828135e71a2aa43718e6a3c90f",

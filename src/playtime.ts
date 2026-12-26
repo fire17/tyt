@@ -1,7 +1,14 @@
 // Keep ffplay diagnostics private. Emit one playing event only after
 // two increasing clock readings. Launch and buffering are separate events.
 export type Stage =
-  "selected" | "resolved" | "buffered" | "fallback" | "playing";
+  | "bun"
+  | "yt-dlp"
+  | "cached"
+  | "selected"
+  | "resolved"
+  | "buffered"
+  | "fallback"
+  | "playing";
 export type Mark = (stage: Stage) => void;
 
 export function clockReader(mark: Mark) {

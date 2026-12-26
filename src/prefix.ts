@@ -56,7 +56,8 @@ async function initial(
   const packed = new Uint8Array(data.length + 8);
   new DataView(packed.buffer).setBigUint64(0, BigInt(total));
   packed.set(data, 8);
-  await remember(key, packed);
+  if (readyBy) await remember(key, packed);
+  else void remember(key, packed).catch(() => {});
   return { total, data };
 }
 export function prefixRange(req: Request, block: Prefix) {
@@ -84,11 +85,12 @@ export function prefixRange(req: Request, block: Prefix) {
 export function trackReader(
   urls: Map<string, string>,
   fresh = false,
-  immediate = false,
+  mode: "warm" | "bun" | "yt-dlp" = "warm",
 ) {
+  const immediate = mode !== "warm";
   const bytes = (immediate ? 192 : 384) * 1024;
   const controller = new AbortController();
-  const readyBy = Date.now() + (immediate ? 2500 : 5500);
+  const readyBy = mode === "bun" ? 0 : Date.now() + (immediate ? 2500 : 5500);
   const pending = new Map<string, Promise<Prefix>>();
   const get = (target: string) => {
     if (!pending.has(target)) {

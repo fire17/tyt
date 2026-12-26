@@ -4,6 +4,7 @@ import { mkdirSync, existsSync } from "node:fs";
 import { join, dirname, delimiter } from "node:path";
 import {
   browser,
+  binary,
   browsers,
   config,
   directory,
@@ -421,6 +422,7 @@ function validateSearch(query: string, limit: number) {
 export type PlaybackTarget = {
   url: string;
   pending?: Promise<string | undefined>;
+  cancelPending?: () => void;
   saved?: ReturnType<typeof compact>;
 };
 export async function firstForPlayer(
@@ -445,8 +447,8 @@ export async function firstForPlayer(
       const saved = profile ? await playbackHit(url, opt) : undefined;
       return { id, url, saved };
     });
-    const pending = profile
-      ? extractForPlay(
+    const backup = profile
+      ? backupLookup(
           result.then(
             (row) => (row?.saved ? undefined : row?.url),
             () => undefined,
@@ -454,12 +456,16 @@ export async function firstForPlayer(
           opt,
           profile,
         )
-      : undefined;
+      : {};
     const row = await result;
     opt.signal?.throwIfAborted();
     if (row) {
       void rememberJson(key, { first: row.id }, 90000).catch(() => {});
-      return { url: row.url, saved: row.saved, pending };
+      return {
+        url: row.url,
+        saved: row.saved,
+        ...backup,
+      };
     }
   }
   const result = (await search(query, 1, opt))[0];
@@ -569,7 +575,34 @@ async function extractForPlay(
     return undefined;
   }
 }
-async function playbackHit(url: string, opt: Options) {
+// Overlap a browser-backed fallback with a public request. Cancellation
+// belongs to this lookup alone and must not close a winning Bun stream.
+function backupLookup(
+  source: string | Promise<string | undefined>,
+  opt: Options,
+  profile: string,
+) {
+  const cancel = new AbortController();
+  const signal = opt.signal
+    ? AbortSignal.any([opt.signal, cancel.signal])
+    : cancel.signal;
+  return {
+    pending: extractForPlay(source, { ...opt, signal }, profile),
+    cancelPending: () => cancel.abort(),
+  };
+}
+export function withBackup(
+  input: PlaybackTarget,
+  opt: Options,
+): PlaybackTarget {
+  if (input.pending || (opt.browser ?? config().browser) !== "auto")
+    return input;
+  const profile = directProfile("auto", opt);
+  if (!profile || (!existsSync(binary("yt-dlp")) && !Bun.which("yt-dlp")))
+    return input;
+  return { ...input, ...backupLookup(input.url, opt, profile) };
+}
+export async function playbackHit(url: string, opt: Options) {
   if (opt.fresh) return;
   const hit = await retainedVideo(url, opt, true);
   if (

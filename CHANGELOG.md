@@ -1,5 +1,11 @@
 # Release history
 
+## 1.7.0 · 2026-12-26
+
+- Try native Bun resolution for public on-demand tracks. Verify opening ranges and reuse them in ffplay.
+- Fall back to yt-dlp for incomplete, restricted or unreadable selections. Pinned profiles and exact formats continue through yt-dlp.
+- Show the selected resolver in `--timings` and Bun playback events. A live YouTube request can still take multiple seconds.
+
 ## 1.6.0 · 2026-12-26
 
 - Start first-result search and local yt-dlp session setup concurrently in auto mode. Stop the waiting extractor when search fails or playback data is already available.

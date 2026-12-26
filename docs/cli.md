@@ -46,7 +46,9 @@ tyt play "design of experiments" -1 -q 720p
 tyt play 5oULEuOoRd0 -a
 ```
 
-Run `play` directly, even on the first request. When a browser profile is available, native playback requests the stream list directly through yt-dlp without loading the full watch page. For first-result playback in auto mode, yt-dlp can initialize the existing session while Bun searches. The search request carries no browser cookies. Only the selected video URL goes to the waiting extractor. ffplay starts while the selected tracks connect. Exact format IDs and MP4 compatibility use the full lookup. A missing track or unsupported response falls back to normal extraction. Network access, session checks and decoding can still take several seconds.
+Run `play` directly. Bun checks YouTube’s public player response for the selected on-demand video. It tries the top matching video and original audio tracks, verifies their opening ranges in parallel and hands those bytes to ffplay. A missing top rendition, ambiguous audio selection or refused range sends playback to yt-dlp. A low-resolution preview cannot stand in for the requested tracks.
+
+In auto mode an available browser-backed yt-dlp lookup can start alongside Bun. tyt cancels that lookup if the public tracks work. Use `--browser none` for public access only. Pinned profiles, exact format IDs and MP4 compatibility use yt-dlp directly. Public page requests never carry browser cookies. Sign-in and source resolution can still take several seconds.
 
 For `play "words" -1`, auto and public modes can read the first ordinary video from YouTube’s public results. An ambiguous page falls back to yt-dlp search. A pinned browser profile always uses yt-dlp. Rankings may vary by search method, region and time. Use a video ID to repeat a specific selection.
 
@@ -57,7 +59,7 @@ tyt play 5oULEuOoRd0 --fresh --timings
 tyt play "design of experiments" -1 --fresh --timings
 ```
 
-`--fresh` skips stored search and playback results. `--timings` prints cumulative milliseconds on stderr from tyt startup. `selected` identifies the video, `resolved` means the sources are ready and `buffered` means opening bytes have arrived. `playing` requires two increasing ffplay clock readings. If the direct source fails, `fallback` marks the switch to the ordinary yt-dlp stream. The clock measures decoder progress. Actual display and speaker latency can vary.
+`--fresh` skips stored search and playback results. `--timings` prints cumulative milliseconds on stderr from tyt startup. `selected` identifies the video. The next stage identifies the route. `bun` indicates verified public tracks, `yt-dlp` indicates extractor resolution and `cached` indicates existing extractor data. `resolved` means the sources are ready and `buffered` means opening bytes have arrived. `playing` requires two increasing ffplay clock readings. If the direct source fails, `fallback` marks the switch to the ordinary yt-dlp stream. The clock measures decoder progress. Actual display and speaker latency can vary.
 
 ### Optional preloading
 
