@@ -18,6 +18,8 @@ import {
   type Options,
 } from "./media";
 import { serve } from "./server";
+import { cacheInfo, serveCache, shareCache } from "./cache";
+import { warm } from "./quick";
 import { mini } from "./terminal";
 import { play, playerPath } from "./player";
 import skill from "../skills/tyt/SKILL.md" with { type: "text" };
@@ -87,6 +89,9 @@ function card(v: Video, long = false) {
     .join("\n   ");
 }
 async function main() {
+  if (argv[0] === "__ram" && process.env.TYT_RAM_WORKER === "1")
+    return serveCache();
+  shareCache();
   if (argv[0] === "raw") {
     json = false;
     process.exitCode = await raw(argv.slice(1));
@@ -102,11 +107,17 @@ async function main() {
   const opt: Options = {
     dir: v.dir,
     browser: v.browser,
+    fresh: v.fresh,
     quality: v.quality,
     subs: v.subs,
     thumbnail: v.thumbnail,
   };
   switch (cmd) {
+    case "cache": {
+      if (query && query !== "status" && query !== "clear")
+        throw Error("Use tyt cache status or tyt cache clear.");
+      return say(await cacheInfo(query === "clear"));
+    }
     case "examples":
       return say({ examples }, examples);
     case "help":
@@ -162,6 +173,7 @@ async function main() {
       ];
       // Upgrade only known, unmodified stock skills.
       const previous = new Set([
+        "28852e5a88a408eea3896b3715f1cb5bd34ee8828135e71a2aa43718e6a3c90f",
         "6b4403b7d53f5d4427c196e18b19b5051ed68cb4adbabc7723add7554f5ddaf7",
         "76f80b0b4fb76eee136b5b0c2247735c8ea858b9ff453e8bf3c4b2285bdfe4fc",
         "564301ce8f914d34753505812ebe8562852a376ee0727047a16c2855509561d7",
@@ -198,7 +210,7 @@ async function main() {
   if (byQuery) {
     if (
       !v.pick &&
-      ["get", "info", "formats", "play"].includes(cmd) &&
+      ["get", "info", "formats", "play", "warm"].includes(cmd) &&
       !interactive()
     )
       throw Error(
@@ -250,6 +262,12 @@ async function main() {
     }
     return say(item, card(item, true));
   }
+  if (cmd === "warm") {
+    if (links.length !== 1)
+      throw Error("Warm one URL or selected result at a time.");
+    const result = await warm(links[0], opt);
+    return say(result, "Ready · " + result.title + " · " + result.quality);
+  }
   if (cmd === "play") {
     if (links.length !== 1)
       throw Error("Quick Play takes one video at a time.");
@@ -260,6 +278,7 @@ async function main() {
         {
           ...opt,
           paused: !!(json || headless || v.paused),
+          preload: v.preload,
           start: Number(v.start ?? 0),
           volume: Number(v.volume ?? 70),
         },

@@ -18,3 +18,4 @@ export {
   type Command,
   type PlaybackState,
 } from "./controller";
+export { warm } from "./quick";

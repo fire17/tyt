@@ -1,5 +1,12 @@
 # Release history
 
+## 1.4.0 · 2026-12-26
+
+- Prepare playback with `tyt warm` and `tyt mini --preload --json`. Fetch audio and video starts in parallel and reuse them across play requests.
+- Added a bounded short-lived RAM cache, `--fresh`, `tyt cache status`, `tyt cache clear` and `TYT_CACHE=0`.
+- Reduced the metadata returned by yt-dlp, cached helper versions, shortened the delay on Mini controls and retained the stream fallback for formats without direct tracks.
+- Updated the Bun client, examples, integration guide and optional skill.
+
 ## 1.3.0 · 2026-12-26
 
 - Added `tyt mini` and `tyt play --mini` for controllable video and windowless audio. Use a terminal or open the optional visual controller.

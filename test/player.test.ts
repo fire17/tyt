@@ -69,7 +69,7 @@ test.skipIf(process.platform === "win32")(
 const a=process.argv.slice(2)
 if(a.includes("-version")||a.includes("--version"))console.log("24.1.0")
 else if(a.includes("protocol=http")) console.log("-request_size -initial_request_size -multiple_requests ")
-else if(a.includes("-J"))console.log(JSON.stringify({entries:[{id:"Abc_-012345",title:"test"}]}))
+else if(a.includes("-J")||a.includes("--print"))console.log(JSON.stringify({entries:[{id:"Abc_-012345",title:"test"}]}))
 else {
  if(!a.includes("-o")||a[a.indexOf("-o")+1]!=="-")process.exit(3)
  if(a.includes("bv*[height<=720]+ba/b[height<=720]")&&!a.some(flag=>flag.includes("-initial_request_size 524288")))process.exit(4)

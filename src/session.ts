@@ -1,7 +1,7 @@
 import page from "./mini.html" with { type: "text" };
 import { inspect, format, type Options } from "./media";
-import { playerPath } from "./player";
-import { continuousRange } from "./ranges";
+import { playerPath } from "./ffplay";
+import { trackReader } from "./prefix";
 import { streams } from "./stream";
 import {
   isActive,
@@ -11,8 +11,12 @@ import {
   type SessionInfo,
 } from "./controller";
 
-export type SessionOptions = Pick<Options, "browser" | "quality" | "signal"> & {
+export type SessionOptions = Pick<
+  Options,
+  "browser" | "quality" | "signal" | "fresh"
+> & {
   paused?: boolean;
+  preload?: boolean;
   start?: number;
   volume?: number;
 };
@@ -83,7 +87,7 @@ export function selectTrack(
 export function miniArgs(
   base: string,
   tracks: { video: string | null; audio: string | null },
-  s: PlaybackState,
+  s: Pick<PlaybackState, "volume" | "muted" | "position" | "audioOnly">,
 ) {
   const parts: string[] = [];
   const offset = s.position.toFixed(3);
@@ -149,10 +153,23 @@ export async function startSession(
     throw Error("Choose volume 0–100 and a nonnegative start in seconds.");
   const urls = new Map<string, string>();
   const tracks = selectTrack(await inspect(input, options), urls, quality);
-  const readyBy = Date.now() + 5500;
+  const reader = trackReader(urls, options.fresh);
   options.signal?.throwIfAborted();
   const { id, title, channel, thumbnail, duration } = tracks.entry;
   if (start >= duration) throw Error("Start time must be before the end.");
+  if (options.preload) {
+    const cancel = () => reader.close();
+    options.signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      await reader.load();
+      options.signal?.throwIfAborted();
+    } catch (error) {
+      reader.close();
+      throw error;
+    } finally {
+      options.signal?.removeEventListener("abort", cancel);
+    }
+  }
   let state: PlaybackState = {
     id,
     title,
@@ -246,6 +263,7 @@ export async function startSession(
   }
   function launch() {
     try {
+      void reader.load().catch(() => {});
       current = Bun.spawn([player!, ...miniArgs(baseUrl, tracks, state)], {
         stdin: "ignore",
         stdout: "ignore",
@@ -264,6 +282,7 @@ export async function startSession(
     state = transition(state, { action: "close" });
     notify();
     listeners.clear();
+    reader.close();
     urls.clear();
     options.signal?.removeEventListener("abort", close);
     // Allow the close response and final event to reach local clients first.
@@ -279,7 +298,10 @@ export async function startSession(
       release();
       state = next;
       if (isActive(state))
-        timer = setTimeout(launch, cmd.action === "play" ? 0 : 110);
+        timer = setTimeout(
+          launch,
+          ["volume", "skip"].includes(cmd.action) ? 35 : 0,
+        );
       notify();
     }
     return snapshot();
@@ -360,7 +382,7 @@ export async function startSession(
         const target = urls.get(path.slice(8));
         if (!target) return forbidden();
         try {
-          return await continuousRange(req, target, undefined, readyBy);
+          return await reader.read(req, target);
         } catch {
           return new Response(null, { status: 502 });
         }

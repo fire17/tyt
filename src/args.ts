@@ -15,6 +15,8 @@ export const help = `tyt  ·  Search, inspect, play and save YouTube media
   tyt play URL [-q 1080p]        Play video and sound directly in ffplay
   tyt play "words" -1            Play the first result without prompting
   tyt play URL -a                Listen without a window
+  tyt warm URL [-q 1080p]        Prepare a selected item without playback
+  tyt warm "words" -1            Prepare the first result and return its ID
   tyt mini URL                   Mini player with a local control API
   tyt mini "words" -1 --json     Return a paused session for an app
   tyt play URL --stdout          Stream bytes into a pipe, no local player
@@ -50,9 +52,12 @@ Files & quality
       --thumbnail                Save the cover alongside the file
 
 Automation & setup
+      --preload                  Prepare the start of a Mini session now
+      --fresh                    Refresh a search or selected source
       --headless                 Suppress prompts and terminal players
       --json                     Machine output, no interactive prompts
   -b, --browser NAME             Cookie source (auto, chrome:Default, firefox, none)
+  tyt cache [status | clear]     Inspect or discard the private RAM cache
   tyt config [--dir PATH]        Show or change persistent settings
   tyt config --browser NAME      Change the cookie source
   tyt browsers | login           List profiles or print sign-in instructions
@@ -69,6 +74,7 @@ tyt "design of experiments" --pick 1,3 -a
 tyt "https://www.youtube.com/watch?v=5oULEuOoRd0" -q 1080p -d ./clips
 tyt -F 5oULEuOoRd0
 tyt --info 5oULEuOoRd0 --json
+tyt warm 5oULEuOoRd0
 tyt play 5oULEuOoRd0
 tyt play "design of experiments" -1 -q 720p
 tyt play 5oULEuOoRd0 --fullscreen -q 1080p
@@ -95,6 +101,8 @@ export function parse(argv: string[]) {
       subs: { type: "string" },
       thumbnail: { type: "boolean" },
       fix: { type: "boolean" },
+      preload: { type: "boolean" },
+      fresh: { type: "boolean" },
       "no-open": { type: "boolean" },
       headless: { type: "boolean" },
       stdout: { type: "boolean" },
@@ -156,6 +164,8 @@ export function parse(argv: string[]) {
   const known = [
     "help",
     "examples",
+    "warm",
+    "cache",
     "config",
     "browsers",
     "login",
@@ -178,7 +188,7 @@ export function parse(argv: string[]) {
   let cmd = !v.search && known.includes(rest[0]) ? rest.shift()! : "quick";
   if (
     v.search &&
-    ["get", "play", "mini", "info", "formats"].includes(rest[0]) &&
+    ["get", "play", "mini", "warm", "info", "formats"].includes(rest[0]) &&
     argv.indexOf(rest[0]) === 0
   )
     cmd = rest.shift()!;
@@ -199,7 +209,7 @@ export function parse(argv: string[]) {
   }
   const list = !!v.list || cmd === "list";
   const actions = new Set([
-    ...(["get", "play", "info", "formats"].includes(cmd) ? [cmd] : []),
+    ...(["get", "play", "warm", "info", "formats"].includes(cmd) ? [cmd] : []),
     ...(list ? ["list"] : []),
     ...(v.play || v.stdout || v.link || v.mini ? ["play"] : []),
     ...(v.info ? ["info"] : []),
@@ -212,6 +222,7 @@ export function parse(argv: string[]) {
     );
   const media = [
     "quick",
+    "warm",
     "search",
     "list",
     "get",
@@ -224,6 +235,7 @@ export function parse(argv: string[]) {
   if (actions.size) cmd = [...actions][0];
   if (cmd === "quick" && v.search) cmd = "search";
   if (cmd === "search" && v.pick) cmd = "get";
+  if (v.preload && !v.mini) throw Error("Use --preload with tyt mini.");
   if ((v.start !== undefined || v.volume !== undefined || v.paused) && !v.mini)
     throw Error("Use --start, --volume and --paused with tyt mini.");
   if (v.mini && (v.stdout || v.link || v.fullscreen || v["no-open"]))
@@ -249,7 +261,7 @@ export function parse(argv: string[]) {
       process.env.TYT_HEADLESS === "1")
   )
     throw Error("Use --fullscreen with direct video playback.");
-  if (cmd === "play" && v.quality === "mp3")
+  if (["play", "warm"].includes(cmd) && v.quality === "mp3")
     throw Error(
       "Use --audio to play original audio or tyt get --mp3 to convert it.",
     );

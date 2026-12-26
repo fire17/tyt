@@ -1,5 +1,6 @@
 import {
   existsSync,
+  statSync,
   readFileSync,
   rmSync,
   chmodSync,
@@ -86,9 +87,44 @@ function probe(path: string, name: Tool): Found | undefined {
     return;
   }
 }
-function find(name: Tool) {
-  const local = probe(binary(name), name);
-  return local || probe(Bun.which(name) || "", name);
+function cachedProbe(path: string, name: Tool, force: boolean) {
+  if (!path || !existsSync(path)) return;
+  let stamp = "";
+  const file = join(root, "versions", name + ".json");
+  try {
+    const meta = statSync(path);
+    stamp = [
+      path,
+      meta.size,
+      meta.ino,
+      meta.ctimeMs,
+      meta.mtimeMs,
+      meta.mode,
+    ].join(":");
+    if (!force) {
+      const last = JSON.parse(readFileSync(file, "utf8"));
+      if (
+        last.stamp === stamp &&
+        typeof last.version === "string" &&
+        last.checked <= Date.now() &&
+        Date.now() - last.checked < day
+      )
+        return { path, version: last.version as string };
+    }
+  } catch {}
+  const found = probe(path, name);
+  if (stamp && found)
+    try {
+      atomic(
+        file,
+        JSON.stringify({ stamp, checked: Date.now(), version: found.version }),
+      );
+    } catch {}
+  return found;
+}
+function find(name: Tool, force = false) {
+  const local = cachedProbe(binary(name), name, force);
+  return local || cachedProbe(Bun.which(name) || "", name, force);
 }
 export function ytdlpAsset(platform: string, arch: string, musl = false) {
   if (!["arm64", "x64"].includes(arch))
@@ -228,7 +264,7 @@ export async function prepare(force = false, media = false): Promise<Tools> {
     const current =
       process.env.TYT_BUILD_PACK === "1"
         ? probe(binary(name), name)
-        : find(name);
+        : find(name, force);
     if (!online || (!need && !current) || (current && !due)) return current;
     const managed = current?.path === binary(name);
     try {

@@ -1,3 +1,4 @@
+import { cacheKey, cachedJson, rememberJson } from "./cache";
 import { mkdirSync, existsSync } from "node:fs";
 import { join, dirname, delimiter } from "node:path";
 import {
@@ -14,6 +15,7 @@ import { prepare, type Tools } from "./tools";
 
 export type Options = {
   browser?: string;
+  fresh?: boolean;
   dir?: string;
   quality?: string;
   subs?: string;
@@ -396,6 +398,11 @@ export async function search(query: string, limit = 6, opt: Options = {}) {
     /[\x00-\x1f]/.test(query)
   )
     throw Error("Use a search phrase and a limit from 1 to 25.");
+  opt.signal?.throwIfAborted();
+  const key = lookupKey("search", query.trim(), opt);
+  const hit = !opt.fresh && (await cachedJson(key));
+  if (hit && hit.limit >= limit && Array.isArray(hit.items))
+    return hit.items.slice(0, limit) as Video[];
   const result = JSON.parse(
     await request(
       "ytsearch" + limit + ":" + query.trim(),
@@ -403,13 +410,95 @@ export async function search(query: string, limit = 6, opt: Options = {}) {
       opt,
     ),
   );
-  return (result.entries || [])
+  const items = (result.entries || [])
     .filter((e: any) => /^[\w-]{11}$/.test(e?.id))
     .map(describe) as Video[];
+  if (items.length) await rememberJson(key, { limit, items }, 90000);
+  return items;
 }
-// Never export raw extraction results through the public client or HTTP responses.
+function lookupKey(kind: string, value: string, opt: Options) {
+  const mode = browser(opt.browser ?? config().browser);
+  return cacheKey(
+    "v1",
+    kind,
+    value,
+    mode,
+    ...candidates(mode, kind === "search"),
+  );
+}
+// Retain only fields needed for inspection and local rendering. In particular,
+// discard cookies, request headers, caption payloads and unrelated URLs.
+export function compact(raw: any): Record<string, any> {
+  const pick = (o: any, fields: string) =>
+    Object.fromEntries(fields.split(" ").map((k) => [k, o[k]]));
+  const languages = (o: any) =>
+    Object.fromEntries(Object.keys(o || {}).map((k) => [k, []]));
+  return {
+    ...pick(
+      raw,
+      "id title channel uploader channel_url uploader_url duration description view_count like_count upload_date live_status is_live is_upcoming",
+    ),
+    thumbnail: raw.thumbnail || raw.thumbnails?.at(-1)?.url,
+    chapters: (raw.chapters || []).map((c: any) => pick(c, "title start_time")),
+    subtitles: languages(raw.subtitles),
+    automatic_captions: languages(raw.automatic_captions),
+    formats: (raw.formats || []).map((f: any) => ({
+      ...pick(
+        f,
+        "format_id ext height fps vcodec acodec filesize filesize_approx language abr asr quality format_note audio_channels protocol has_drm",
+      ),
+      ...(f.protocol === "https" && !f.has_drm && f.url ? { url: f.url } : {}),
+    })),
+  };
+}
+export async function retainedVideo(input: string, opt: Options = {}) {
+  const url = video(input);
+  const hit = await cachedJson(lookupKey("video", url, opt));
+  return hit && hit.id === url.slice(-11) && Array.isArray(hit.formats)
+    ? hit
+    : undefined;
+}
 export async function inspect(input: string, opt: Options = {}) {
-  return JSON.parse(await request(video(input), ["-J"], opt));
+  const url = video(input);
+  opt.signal?.throwIfAborted();
+  const hit = !opt.fresh && (await retainedVideo(url, opt));
+  if (hit) return hit;
+  // yt-dlp can return megabytes of generated caption links. Only request
+  // language keys. Actual caption downloads still use the full extractor.
+  const fields =
+    "id,title,channel,channel_url,uploader,uploader_url,thumbnail,duration,description,view_count,like_count,upload_date,live_status,is_live,is_upcoming,chapters,formats";
+  const text = await request(
+    url,
+    [
+      "--print",
+      "%(.{" + fields + "})j",
+      "--print",
+      "subs=%(subtitles)l",
+      "--print",
+      "auto=%(automatic_captions)l",
+    ],
+    opt,
+  );
+  const [line, subs, auto] = text.split(/\r?\n/);
+  const record = JSON.parse(line);
+  function langs(row: string) {
+    const codes = row
+      .slice(row.indexOf("=") + 1)
+      .split(/,\s*/)
+      .filter((s) => s && s !== "NA");
+    return Object.fromEntries(codes.map((code) => [code, []]));
+  }
+  if (subs?.startsWith("subs=")) record.subtitles = langs(subs);
+  if (auto?.startsWith("auto=")) record.automatic_captions = langs(auto);
+  const raw = compact(record);
+  if (
+    raw.id === url.slice(-11) &&
+    raw.formats.length &&
+    !raw.is_live &&
+    !raw.is_upcoming
+  )
+    await rememberJson(lookupKey("video", url, opt), raw);
+  return raw;
 }
 export async function info(input: string, opt: Options = {}) {
   return describe(await inspect(input, opt));

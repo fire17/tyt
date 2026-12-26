@@ -1,23 +1,7 @@
-import { dirname, join } from "node:path";
-import { binary, mac, win } from "./config";
 import { stream, type Options } from "./media";
-
-export function playerPath() {
-  if (process.env.TYT_FFPLAY) return Bun.which(process.env.TYT_FFPLAY);
-  const ffmpeg = Bun.which("ffmpeg");
-  const candidates = [
-    "ffplay",
-    binary("ffplay"),
-    ...(ffmpeg ? [join(dirname(ffmpeg), win ? "ffplay.exe" : "ffplay")] : []),
-    ...(mac ? ["/opt/homebrew/bin/ffplay", "/usr/local/bin/ffplay"] : []),
-  ];
-  for (const path of candidates) {
-    const found = Bun.which(path);
-    if (found) return found;
-  }
-  return null;
-}
-
+import { playerPath } from "./ffplay";
+export { playerPath } from "./ffplay";
+import { quickPlay } from "./quick";
 export function playerArgs(quality = "best", fullscreen = false) {
   const audio = quality === "uhq" || quality === "audio";
   return [
@@ -69,6 +53,9 @@ export async function play(
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
   try {
+    if (await quickPlay(player, input, { ...options, signal }, fullscreen))
+      return;
+    signal.throwIfAborted();
     await stream(
       input,
       async (chunk) => {

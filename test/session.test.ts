@@ -197,7 +197,7 @@ test.skipIf(process.platform === "win32")(
     const fake = `#!/usr/bin/env bun
 const a=process.argv.slice(2)
 if(a.includes("-version")||a.includes("--version"))console.log("24.1.0")
-else if(a.includes("-J"))console.log(JSON.stringify(${JSON.stringify(raw)}))
+else if(a.includes("-J")||a.includes("--print"))console.log(JSON.stringify(${JSON.stringify(raw)}))
 `;
     for (const tool of ["yt-dlp", "node", "ffmpeg", "ffprobe"])
       writeFileSync(join(tools, tool), fake, { mode: 0o755 });

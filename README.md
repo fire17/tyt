@@ -26,7 +26,7 @@ Keep automation headless. Run `tyt examples` to demonstrate usage and read `tyt 
 
 *Search once. Listen first. Keep only the files you choose.*
 
-**[Quickstart](#quickstart)** · **[Quick Play](#quick-play)** · **[Audio](#original-audio)** · **[Mini player](#mini-player-and-shared-controls)** · **[App integration](#app-integration)** · **[Recovery](#recovery)** · **[Install page](https://akeyo.io/tyt/)**
+**[Quickstart](#quickstart)** · **[Quick Play](#quick-play)** · **[Audio](#original-audio)** · **[Faster starts](#faster-starts)** · **[Mini player](#mini-player-and-shared-controls)** · **[App integration](#app-integration)** · **[Recovery](#recovery)** · **[Install page](https://akeyo.io/tyt/)**
 
 ## Quickstart
 
@@ -127,6 +127,21 @@ The initial folder is `~/Downloads`. `--dir` on a transfer affects that transfer
 Auto mode searches without cookies first. For video extraction, it prefers the last successful default profile or Chrome Default, tries public access, and can try other detected default browsers after a session error. An OS keychain prompt may appear. `tyt browsers` lists candidates. Set `--browser none` for public access only or `--browser "chrome:Profile 2"` to pin a specific profile. A pinned session never switches accounts.
 
 `tyt login` prints the sign-in URL. tyt reads existing sessions without launching the browser. Sign in yourself in the intended profile, then retry. Browser and OS restrictions can prevent cookie access. tyt delegates browser session reading to yt-dlp and saves only a profile name. Normal tyt commands ignore your ordinary yt-dlp configuration. The explicit `raw` command uses it. Use only material you have permission to access and save.
+
+## Faster starts
+
+```sh
+tyt warm 5oULEuOoRd0 -q 1080p
+tyt play 5oULEuOoRd0 -q 1080p
+tyt warm "design of experiments" -1 -a --json
+tyt mini 5oULEuOoRd0 --preload --json
+tyt cache status
+tyt cache clear
+```
+
+Normal `play` and `mini` runs reuse recent lookups and the beginning of selected tracks. For a first click, run `warm` **before** the user presses Play. It resolves one item, reads up to 384 KiB per track in parallel and checks that the result is available. No sound, window or saved media file. Reuse the returned ID, quality and browser setting. A new search, a new source, a late seek or a different rendition may still need network access. Warming moves startup work earlier. It cannot remove YouTube's initial response time.
+
+Use `--fresh` to renew a search or selected source. The CLI starts a private, authenticated loopback helper on demand. It keeps up to 32 MiB of data in memory, including temporary media URLs, with separate lookups by browser preference. Search entries last up to 90 seconds, video details and track beginnings up to ten minutes. The helper exits after ten idle minutes. Its connection details live in the local tyt runtime directory. Run `tyt cache clear` after switching accounts in a browser profile or before sharing a machine. Set `TYT_CACHE=0` to disable this cache. Tool version checks are stored separately and repeated when the executable changes or after a day.
 
 ## Mini player and shared controls
 

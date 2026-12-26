@@ -1,0 +1,162 @@
+import { inspect, retainedVideo, SessionError, type Options } from "./media";
+import { selectTrack, miniArgs } from "./session";
+import { trackReader } from "./prefix";
+import { cacheKey, cached } from "./cache";
+
+async function resolve(input: string, options: Options) {
+  const urls = new Map<string, string>();
+  const tracks = selectTrack(
+    await inspect(input, options),
+    urls,
+    options.quality || "best",
+  );
+  const reader = trackReader(urls, options.fresh);
+  const cancel = () => reader.close();
+  options.signal?.addEventListener("abort", cancel, { once: true });
+  const close = () => {
+    options.signal?.removeEventListener("abort", cancel);
+    reader.close();
+  };
+  try {
+    options.signal?.throwIfAborted();
+    await reader.load();
+    return { tracks, urls, reader, close };
+  } catch (e) {
+    close();
+    throw e;
+  }
+}
+export async function warm(input: string, options: Options = {}) {
+  if (process.env.TYT_CACHE === "0")
+    throw Error("Caching is disabled. Unset TYT_CACHE to warm playback.");
+  const { tracks, urls, close } = await resolve(input, options);
+  close();
+  const kept = await retainedVideo(input, options);
+  const retained = await Promise.all(
+    [...urls.values()].map((url) => cached(cacheKey("prefix-v1", url))),
+  );
+  if (
+    !kept ||
+    !retained.every((block) => block && block.length > 8) ||
+    ![...urls.values()].every((url) =>
+      kept.formats.some((f: any) => f.url === url),
+    )
+  )
+    throw Error(
+      "Could not retain this selection. Check the tyt runtime directory or try --fresh.",
+    );
+  return {
+    id: tracks.entry.id,
+    title: tracks.entry.title,
+    quality: options.quality || "best",
+    formatId: tracks.formatId,
+    ready: true,
+  };
+}
+
+// Keep yt-dlp's streaming pipeline as a fallback for non-direct sources and
+// ffplay builds without the lavfi input device.
+export async function quickPlay(
+  player: string,
+  input: string,
+  options: Options,
+  fullscreen: boolean,
+) {
+  let data: Awaited<ReturnType<typeof resolve>>;
+  try {
+    data = await resolve(input, options);
+  } catch (e) {
+    if (options.signal?.aborted || e instanceof SessionError) throw e;
+    return false;
+  }
+  const { reader, tracks, urls, close } = data;
+  let base = "";
+  let server: ReturnType<typeof Bun.serve> | undefined;
+  try {
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req, s) {
+        const path = new URL(req.url).pathname;
+        const target = path.startsWith("/stream/") && urls.get(path.slice(8));
+        if (
+          !target ||
+          "http://" + req.headers.get("host") !== base ||
+          req.headers.has("origin") ||
+          req.headers.has("sec-fetch-site") ||
+          !["GET", "HEAD"].includes(req.method)
+        )
+          return new Response(null, { status: 403 });
+        s.timeout(req, 0);
+        try {
+          return await reader.read(req, target);
+        } catch {
+          return new Response(null, { status: 502 });
+        }
+      },
+    });
+    base = "http://127.0.0.1:" + server.port;
+    const audioOnly = !tracks.video;
+    const args =
+      audioOnly || tracks.audio === tracks.video
+        ? ["-i", base + tracks.audio]
+        : [
+            "-f",
+            "lavfi",
+            "-i",
+            miniArgs(base, tracks, {
+              volume: 100,
+              position: 0,
+              muted: false,
+              audioOnly,
+            }).at(-1)!,
+          ];
+    options.signal?.throwIfAborted();
+    const child = Bun.spawn(
+      [
+        player,
+        ...(audioOnly
+          ? ["-nodisp"]
+          : [
+              "-window_title",
+              "tyt · " + (options.quality || "best"),
+              ...(fullscreen ? ["-fs"] : []),
+            ]),
+        "-autoexit",
+        "-loglevel",
+        "error",
+        "-analyzeduration",
+        "100000",
+        "-probesize",
+        "65536",
+        ...args,
+      ],
+      {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "pipe",
+        signal: options.signal,
+      },
+    );
+    const t = Date.now();
+    let failed = false;
+    for await (const chunk of child.stderr) {
+      if (
+        /invalid data|not found|no such filter|unknown input|failed to open|error opening|error processing|unrecognized option|could not open/i.test(
+          new TextDecoder().decode(chunk),
+        )
+      )
+        failed = true;
+    }
+    const code = await child.exited;
+    if (options.signal?.aborted) return true;
+    // A normal Q/close exits zero. Never restart after a user has been watching.
+    if (Date.now() - t < 3000 && (failed || code !== 0)) return false;
+    if (code !== 0)
+      throw Error("ffplay stopped. Try --fresh to renew the stream.");
+    return true;
+  } finally {
+    close();
+    server?.stop(true);
+  }
+}

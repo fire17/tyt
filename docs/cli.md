@@ -24,7 +24,7 @@ tyt "design of experiments" --pick 1,3 -q 1080p
 tyt get 5oULEuOoRd0 --subs en,es --thumbnail
 ```
 
-A direct URL or video ID downloads immediately. `--first` saves the first search result without prompting. `--pick` saves multiple results in the requested order. Each invocation runs a fresh search. Reuse the IDs to keep a previous selection stable.
+A direct URL or video ID downloads immediately. `--first` saves the first search result without prompting. `--pick` saves multiple results in the requested order. Recent searches may be reused. Add `--fresh` to refresh the ranking. Reuse IDs to keep a previous selection stable.
 
 ## Inspect without downloading
 
@@ -36,6 +36,21 @@ tyt --url "https://youtu.be/5oULEuOoRd0" --options
 ```
 
 `-F` shows the source IDs, codecs, resolutions and estimated sizes. `-f 137` selects source 137 when offered. Silent video sources are paired with audio. Use `-a` to preserve the best original audio-only stream or `--mp3` for conversion. `-q 720p` limits the height to 720 pixels. The default is the best available video.
+
+## Faster starts
+
+```sh
+tyt warm 5oULEuOoRd0 -q 1080p
+tyt play 5oULEuOoRd0 -q 1080p
+tyt warm "design of experiments" -1 -a --json
+tyt mini 5oULEuOoRd0 --preload --json
+tyt cache status
+tyt cache clear
+```
+
+Normal `play` and `mini` runs reuse recent lookups and the beginning of selected tracks. For a first click, run `warm` **before** the user presses Play. It resolves one item, reads up to 384 KiB per track in parallel and checks that the result is available. No sound, window or saved media file. Reuse the returned ID, quality and browser setting. A new search, a new source, a late seek or a different rendition may still need network access. Warming moves startup work earlier. It cannot remove YouTube's initial response time.
+
+Use `--fresh` to renew a search or selected source. The CLI starts a private, authenticated loopback helper on demand. It keeps up to 32 MiB of data in memory, including temporary media URLs, with separate lookups by browser preference. Search entries last up to 90 seconds, video details and track beginnings up to ten minutes. The helper exits after ten idle minutes. Its connection details live in the local tyt runtime directory. Run `tyt cache clear` after switching accounts in a browser profile or before sharing a machine. Set `TYT_CACHE=0` to disable this cache. Tool version checks are stored separately and repeated when the executable changes or after a day.
 
 ## Mini player and shared controls
 

@@ -23,6 +23,14 @@ Use the terminal or follow the private **Mini controls** link for the small visu
 
 Use the terminal keys with the **terminal focused**. Closing just the native video window leaves the session available to resume. The visual controller's square button stops playback and rewinds. Close the session when finished.
 
+## Prepare before the first click
+
+Use `tyt mini VIDEO_ID --preload --json` when the user chooses a video. Wait for the single JSON line before enabling Play. This prepares the beginning of both tracks and leaves playback paused. Then send `{"action":"play"}`. No browser is launched. A seek beyond the prepared bytes can still take network time.
+
+For an app that calls the CLI in separate processes, invoke `tyt warm "query" -1 -q 720p --json` on selection. Check for `ready: true` and pass its `id` to `tyt play ID -q 720p` with the same browser preference. Search entries expire after 90 seconds. Video entries and the first 384 KiB of each selected track are held in a bounded local RAM cache for up to ten minutes. Use `--fresh` to refresh and `tyt cache clear` to discard shared data.
+
+Bun apps can call `await warm(id, { quality: "720p" })` before `play` in the same process. The library uses its own in-process cache. Set `preload: true` and `paused: true` on `startSession` to prepare a session directly.
+
 ## Start a session from an app
 
 ```sh
