@@ -1,16 +1,22 @@
-import { inspect, retainedVideo, SessionError, type Options } from "./media";
+import {
+  playbackVideo,
+  inspect,
+  retainedVideo,
+  SessionError,
+  type Options,
+} from "./media";
 import { selectTrack, miniArgs } from "./session";
 import { trackReader } from "./prefix";
 import { cacheKey, cached } from "./cache";
 
-async function resolve(input: string, options: Options) {
+async function resolve(input: string, options: Options, warmOnly = false) {
   const urls = new Map<string, string>();
   const tracks = selectTrack(
-    await inspect(input, options),
+    await (warmOnly ? inspect : playbackVideo)(input, options),
     urls,
     options.quality || "best",
   );
-  const reader = trackReader(urls, options.fresh);
+  const reader = trackReader(urls, options.fresh, !warmOnly);
   const cancel = () => reader.close();
   options.signal?.addEventListener("abort", cancel, { once: true });
   const close = () => {
@@ -19,7 +25,7 @@ async function resolve(input: string, options: Options) {
   };
   try {
     options.signal?.throwIfAborted();
-    await reader.load();
+    if (warmOnly) await reader.load();
     return { tracks, urls, reader, close };
   } catch (e) {
     close();
@@ -29,7 +35,7 @@ async function resolve(input: string, options: Options) {
 export async function warm(input: string, options: Options = {}) {
   if (process.env.TYT_CACHE === "0")
     throw Error("Caching is disabled. Unset TYT_CACHE to warm playback.");
-  const { tracks, urls, close } = await resolve(input, options);
+  const { tracks, urls, close } = await resolve(input, options, true);
   close();
   const kept = await retainedVideo(input, options);
   const retained = await Promise.all(
@@ -73,6 +79,12 @@ export async function quickPlay(
   let base = "";
   let server: ReturnType<typeof Bun.serve> | undefined;
   try {
+    // Start both connections while ffplay loads its codecs. The server reads
+    // the same promises, so each track is requested just once.
+    let unavailable = false;
+    void reader.load().catch(() => {
+      unavailable = true;
+    });
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -151,7 +163,8 @@ export async function quickPlay(
     const code = await child.exited;
     if (options.signal?.aborted) return true;
     // A normal Q/close exits zero. Never restart after a user has been watching.
-    if (Date.now() - t < 3000 && (failed || code !== 0)) return false;
+    if (unavailable || (Date.now() - t < 3000 && (failed || code !== 0)))
+      return false;
     if (code !== 0)
       throw Error("ffplay stopped. Try --fresh to renew the stream.");
     return true;

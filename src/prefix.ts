@@ -5,13 +5,13 @@ import { setTimeout as delay } from "node:timers/promises";
 
 // Fetch only the start of explicitly selected tracks. Read audio and video
 // concurrently so ffplay never has to open two remote connections in series.
-const bytes = 384 * 1024;
 type Prefix = { data: Uint8Array; total: number };
 async function initial(
   target: string,
   signal: AbortSignal,
   readyBy: number,
   fresh: boolean,
+  bytes: number,
 ) {
   const key = cacheKey("prefix-v1", target);
   const hit = fresh ? undefined : await cached(key);
@@ -81,15 +81,20 @@ export function prefixRange(req: Request, block: Prefix) {
     { status: 206, headers },
   );
 }
-export function trackReader(urls: Map<string, string>, fresh = false) {
+export function trackReader(
+  urls: Map<string, string>,
+  fresh = false,
+  immediate = false,
+) {
+  const bytes = (immediate ? 192 : 384) * 1024;
   const controller = new AbortController();
-  const readyBy = Date.now() + 5500;
+  const readyBy = Date.now() + (immediate ? 2500 : 5500);
   const pending = new Map<string, Promise<Prefix>>();
   const get = (target: string) => {
     if (!pending.has(target)) {
-      const task = initial(target, controller.signal, readyBy, fresh);
+      const task = initial(target, controller.signal, readyBy, fresh, bytes);
       pending.set(target, task);
-      task.catch(() => pending.delete(target));
+      if (!immediate) task.catch(() => pending.delete(target));
     }
     return pending.get(target)!;
   };

@@ -1,5 +1,11 @@
 # Release history
 
+## 1.5.0 · 2026-12-26
+
+- Reduce first-play work for browser-backed native playback and fetch track starts while ffplay initializes. Run due update checks concurrently when the required helpers are already installed.
+- Use a bounded public search for `tyt play "query" -1` in auto or public mode. Keep normal yt-dlp search for pinned profiles and ambiguous results.
+- Keep partial playback responses out of metadata results and retain complete extraction for exact format IDs, MP4 compatibility and missing tracks.
+
 ## 1.4.0 · 2026-12-26
 
 - Prepare playback with `tyt warm` and `tyt mini --preload --json`. Fetch audio and video starts in parallel and reuse them across play requests.

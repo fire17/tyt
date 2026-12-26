@@ -6,6 +6,7 @@ import { browsers, config, save, prefs, home, atomic } from "./config";
 import { version, prepare } from "./tools";
 import {
   search,
+  firstForPlayer,
   info,
   download,
   stream,
@@ -173,6 +174,7 @@ async function main() {
       ];
       // Upgrade only known, unmodified stock skills.
       const previous = new Set([
+        "0e402bab6314856e07032ce9f184afc374ee17c5e14c3db254c6d8fc4d322190",
         "28852e5a88a408eea3896b3715f1cb5bd34ee8828135e71a2aa43718e6a3c90f",
         "6b4403b7d53f5d4427c196e18b19b5051ed68cb4adbabc7723add7554f5ddaf7",
         "76f80b0b4fb76eee136b5b0c2247735c8ea858b9ff453e8bf3c4b2285bdfe4fc",
@@ -207,7 +209,17 @@ async function main() {
   if (!rest.length) throw Error("Provide a video URL or a search phrase.");
   let links = rest;
   const byQuery = forceSearch || !isLink(rest[0]);
-  if (byQuery) {
+  const nativePlay =
+    cmd === "play" &&
+    !v.mini &&
+    !v.stdout &&
+    !json &&
+    !headless &&
+    !v.link &&
+    !v["no-open"];
+  if (byQuery && nativePlay && v.first && !v.limit) {
+    links = [await firstForPlayer(query, opt)];
+  } else if (byQuery) {
     if (
       !v.pick &&
       ["get", "info", "formats", "play", "warm"].includes(cmd) &&
@@ -286,7 +298,7 @@ async function main() {
         !!interactive(),
       );
     if (v.stdout) return pipeMedia(input, opt);
-    if (!json && !headless && !v.link && !v["no-open"]) {
+    if (nativePlay) {
       const audio = ["uhq", "audio"].includes(v.quality || "");
       console.error(
         audio

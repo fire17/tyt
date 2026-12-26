@@ -242,7 +242,11 @@ export type Tools = {
   next?: string;
 };
 let cache: Tools | undefined;
-export async function prepare(force = false, media = false): Promise<Tools> {
+export async function prepare(
+  force = false,
+  media = false,
+  localFirst = false,
+): Promise<Tools> {
   if (
     !force &&
     cache &&
@@ -258,6 +262,16 @@ export async function prepare(force = false, media = false): Promise<Tools> {
   const online = !offline(),
     due =
       online && (force || Date.now() - checked > day || checked > Date.now());
+  if (localFirst && !force && !media) {
+    const yt = find("yt-dlp"),
+      node = find("node");
+    if (yt && node) {
+      // The daily check can run during playback. A missing helper still
+      // takes the normal installation route before any work starts.
+      if (due) void prepare().catch(() => {});
+      return { yt, node, warnings: [] };
+    }
+  }
   const warnings: string[] = [];
   let ff: Promise<Release> | undefined;
   async function get(name: Tool, need = true) {

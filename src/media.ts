@@ -1,3 +1,4 @@
+import { publicFirst } from "./first";
 import { cacheKey, cachedJson, rememberJson } from "./cache";
 import { mkdirSync, existsSync } from "node:fs";
 import { join, dirname, delimiter } from "node:path";
@@ -388,7 +389,7 @@ async function request(
       failure,
   );
 }
-export async function search(query: string, limit = 6, opt: Options = {}) {
+function validateSearch(query: string, limit: number) {
   if (
     !Number.isInteger(limit) ||
     limit < 1 ||
@@ -398,6 +399,31 @@ export async function search(query: string, limit = 6, opt: Options = {}) {
     /[\x00-\x1f]/.test(query)
   )
     throw Error("Use a search phrase and a limit from 1 to 25.");
+}
+export async function firstForPlayer(query: string, opt: Options) {
+  validateSearch(query, 1);
+  opt.signal?.throwIfAborted();
+  const mode = browser(opt.browser ?? config().browser);
+  if (!offline() && (mode === "auto" || mode === "none")) {
+    const key = lookupKey("search", query.trim(), opt);
+    if (!opt.fresh) {
+      const recent = await cachedJson(key);
+      if (recent?.items?.[0]?.id) return video(recent.items[0].id);
+      const id = recent?.first;
+      if (typeof id === "string" && /^[\w-]{11}$/.test(id)) return video(id);
+    }
+    const id = await publicFirst(query.trim(), opt.signal);
+    if (id) {
+      void rememberJson(key, { first: id }, 90000).catch(() => {});
+      return video(id);
+    }
+  }
+  const result = (await search(query, 1, opt))[0];
+  if (!result) throw Error("No matching videos.");
+  return result.url;
+}
+export async function search(query: string, limit = 6, opt: Options = {}) {
+  validateSearch(query, limit);
   opt.signal?.throwIfAborted();
   const key = lookupKey("search", query.trim(), opt);
   const hit = !opt.fresh && (await cachedJson(key));
@@ -451,12 +477,98 @@ export function compact(raw: any): Record<string, any> {
     })),
   };
 }
-export async function retainedVideo(input: string, opt: Options = {}) {
+export async function retainedVideo(
+  input: string,
+  opt: Options = {},
+  playback = false,
+) {
   const url = video(input);
   const hit = await cachedJson(lookupKey("video", url, opt));
-  return hit && hit.id === url.slice(-11) && Array.isArray(hit.formats)
+  return hit &&
+    (!hit.playbackOnly || playback) &&
+    hit.id === url.slice(-11) &&
+    Array.isArray(hit.formats)
     ? hit
     : undefined;
+}
+// Native playback only needs the selected media. Try yt-dlp's first
+// authenticated player once and leave the complete inspection cache intact.
+export async function playbackVideo(input: string, opt: Options = {}) {
+  const url = video(input);
+  opt.signal?.throwIfAborted();
+  const mode = browser(opt.browser ?? config().browser);
+  const profile = candidates(mode, false)[0];
+  if (
+    profile === "none" ||
+    opt.quality?.startsWith("format:") ||
+    opt.quality === "mp4"
+  )
+    return inspect(url, opt);
+  if (!opt.fresh) {
+    const hit = await retainedVideo(url, opt, true);
+    if (
+      hit &&
+      (!hit.playbackOnly || usableForPlayback(hit, url.slice(-11), opt.quality))
+    )
+      return hit;
+  }
+  const tools = await prepare(false, false, true);
+  try {
+    const output = await run(
+      tools,
+      url,
+      [
+        "--extractor-args",
+        "youtube:player_client=tv_downgraded;player_skip=configs,initial_data;skip=translated_subs",
+        "--print",
+        "%(.{id,title,channel,duration,thumbnail,live_status,is_live,is_upcoming,formats})j",
+      ],
+      opt,
+      profile,
+    );
+    const raw = compact(JSON.parse(output.split("\n", 1)[0]));
+    if (usableForPlayback(raw, url.slice(-11), opt.quality)) {
+      if (mode === "auto")
+        atomic(remembered, JSON.stringify({ name: profile }));
+      void rememberJson(lookupKey("video", url, opt), {
+        ...raw,
+        playbackOnly: true,
+      }).catch(() => {});
+      return raw;
+    }
+  } catch {
+    opt.signal?.throwIfAborted();
+  }
+  return inspect(url, opt);
+}
+export function usableForPlayback(raw: any, id: string, quality = "best") {
+  if (
+    raw.id !== id ||
+    !(raw.duration > 0) ||
+    raw.is_live ||
+    raw.is_upcoming ||
+    !Array.isArray(raw.formats)
+  )
+    return false;
+  const direct = raw.formats.filter(
+    (f: any) => f.url && !f.has_drm && f.protocol === "https",
+  );
+  if (
+    !direct.some(
+      (f: any) => f.vcodec === "none" && f.acodec && f.acodec !== "none",
+    )
+  )
+    return false;
+  if (quality === "uhq" || quality === "audio") return true;
+  // Fall back to normal discovery for a partial or muxed-only response.
+  return direct.some(
+    (f: any) =>
+      f.vcodec &&
+      f.vcodec !== "none" &&
+      f.acodec === "none" &&
+      f.height > 0 &&
+      (quality === "best" || f.height === parseInt(quality)),
+  );
 }
 export async function inspect(input: string, opt: Options = {}) {
   const url = video(input);

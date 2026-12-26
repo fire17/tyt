@@ -131,15 +131,27 @@ Auto mode searches without cookies first. For video extraction, it prefers the l
 ## Faster starts
 
 ```sh
+tyt play "https://www.youtube.com/watch?v=5oULEuOoRd0"
+tyt play "design of experiments" -1
+tyt play "design of experiments" -1 -q 720p
+tyt play 5oULEuOoRd0 -a
+```
+
+Run `play` directly, even on the first request. When a browser profile is available, tyt tries one yt-dlp player lookup and starts ffplay while the selected tracks connect. Exact format IDs and MP4 compatibility use the full lookup. A missing track or unsupported response falls back to normal extraction. Network access, session checks and decoding can still take several seconds.
+
+For `play "words" -1`, auto and public modes can read the first ordinary video from YouTube’s public results. An ambiguous page falls back to yt-dlp search. A pinned browser profile always uses yt-dlp. Rankings may vary by search method, region and time. Use a video ID to repeat a specific selection.
+
+Apps that know the next selection can optionally prepare it in advance.
+
+```sh
 tyt warm 5oULEuOoRd0 -q 1080p
-tyt play 5oULEuOoRd0 -q 1080p
 tyt warm "design of experiments" -1 -a --json
 tyt mini 5oULEuOoRd0 --preload --json
 tyt cache status
 tyt cache clear
 ```
 
-Normal `play` and `mini` runs reuse recent lookups and the beginning of selected tracks. For a first click, run `warm` **before** the user presses Play. It resolves one item, reads up to 384 KiB per track in parallel and checks that the result is available. No sound, window or saved media file. Reuse the returned ID, quality and browser setting. A new search, a new source, a late seek or a different rendition may still need network access. Warming moves startup work earlier. It cannot remove YouTube's initial response time.
+`warm` resolves one item and checks that the opening bytes are available. It opens no window and saves no media file. Play the returned ID with the same quality and browser setting. Direct playback requests up to 192 KiB per track initially. Mini and `warm` request up to 384 KiB.
 
 Use `--fresh` to renew a search or selected source. The CLI starts a private, authenticated loopback helper on demand. It keeps up to 32 MiB of data in memory, including temporary media URLs, with separate lookups by browser preference. Search entries last up to 90 seconds, video details and track beginnings up to ten minutes. The helper exits after ten idle minutes. Its connection details live in the local tyt runtime directory. Run `tyt cache clear` after switching accounts in a browser profile or before sharing a machine. Set `TYT_CACHE=0` to disable this cache. Tool version checks are stored separately and repeated when the executable changes or after a day.
 

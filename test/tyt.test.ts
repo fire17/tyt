@@ -215,6 +215,8 @@ else {
     expect(cli("get", id, "--browser", "chrome:Default").code).toBe(2);
     expect(cli("get", id, "--browser", "auto").code).toBe(0);
   },
+  // This integration case starts several CLI processes with their own helpers.
+  30000,
 );
 test("invalid settings stay intact", () => {
   const p = join(tmp, "config.json");
