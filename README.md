@@ -139,9 +139,21 @@ tyt play 5oULEuOoRd0 -a
 
 Run `play` directly. Bun checks YouTube’s public player response for the selected on-demand video. It tries the top matching video and original audio tracks, verifies their opening ranges in parallel and hands those bytes to ffplay. A missing top rendition, ambiguous audio selection or refused range sends playback to yt-dlp. A low-resolution preview cannot stand in for the requested tracks.
 
-In auto mode an available browser-backed yt-dlp lookup can start alongside Bun. tyt cancels that lookup if the public tracks work. Use `--browser none` for public access only. Pinned profiles, exact format IDs and MP4 compatibility use yt-dlp directly. Public page requests never carry browser cookies. Sign-in and source resolution can still take several seconds.
+In auto mode an available browser-backed yt-dlp lookup can start alongside Bun. tyt cancels that lookup if the direct tracks work. Use `--browser none` for public access only. Pinned profiles, exact format IDs and MP4 compatibility use yt-dlp directly. Public page requests never carry browser cookies. Sign-in and source resolution can still take several seconds.
 
 For `play "words" -1`, auto and public modes can read the first ordinary video from YouTube’s public results. An ambiguous page falls back to yt-dlp search. A pinned browser profile always uses yt-dlp. Rankings may vary by search method, region and time. Use a video ID to repeat a specific selection.
+
+### Optional Chrome connection
+
+On macOS and Linux, the native executable can use an already running Chrome profile for the watch request. The [extension](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) uses Chrome’s own session. tyt never starts Chrome. This is optional and requires one-time approval in Chrome.
+
+1. Run `tyt chrome setup` to register the local host for your user and write the bundled extension files. Keep the executable at its installed path.
+2. In the Chrome profile you want, visit `chrome://extensions`. Enable Developer mode, choose **Load unpacked**, and select the printed extension folder. Load it in only one profile.
+3. Run `tyt chrome status` and check for `"connected": true`. Click the tyt extension to reconnect if necessary. Use normal `tyt play` commands with the default `auto` setting.
+
+The extension requests native messaging and access to `https://www.youtube.com/*`. It has no cookie, tab or history permissions. Only the selected video ID and a request number go to Chrome. Chrome requests the watch page and passes limited track information to Bun over a private local connection. [Browser cookie settings](https://developer.chrome.com/docs/extensions/develop/concepts/storage-and-cookies) can affect sign-in. The extension does not forward cookie values or page HTML. The separate yt-dlp fallback may still use the configured browser session.
+
+Search stays public in auto mode. If Chrome is closed, the extension is disconnected or the tracks are incomplete, tyt can still use the regular playback path. Even signed-in pages may list high resolutions without direct media links. tyt keeps the requested quality. Use `--browser none` to skip both the Chrome connection and browser-backed extraction. To disconnect, run `tyt chrome remove` and remove the extension in Chrome. The extension folder remains on disk.
 
 ### Check startup time
 
@@ -150,7 +162,7 @@ tyt play 5oULEuOoRd0 --fresh --timings
 tyt play "design of experiments" -1 --fresh --timings
 ```
 
-`--fresh` skips stored search and playback results. `--timings` prints cumulative milliseconds on stderr from tyt startup. `selected` identifies the video. The next stage identifies the route. `bun` indicates verified public tracks, `yt-dlp` indicates extractor resolution and `cached` indicates existing extractor data. `resolved` means the sources are ready and `buffered` means opening bytes have arrived. `playing` requires two increasing ffplay clock readings. If the direct source fails, `fallback` marks the switch to the ordinary yt-dlp stream. The clock measures decoder progress. Actual display and speaker latency can vary.
+`--fresh` skips stored search and playback results. `--timings` prints cumulative milliseconds on stderr from tyt startup. `selected` identifies the video. The next stage identifies the route. `chrome` indicates tracks verified through the optional connection. `chrome-miss` means Chrome could not provide the full selection. `bun` indicates verified public tracks, `yt-dlp` indicates extractor resolution and `cached` indicates existing extractor data. `resolved` means the sources are ready and `buffered` means opening bytes have arrived. `playing` requires two increasing ffplay clock readings. If the direct source fails, `fallback` marks the switch to the ordinary yt-dlp stream. The clock measures decoder progress. Actual display and speaker latency can vary.
 
 ### Optional preloading
 

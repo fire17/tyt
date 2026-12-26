@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "tyt for YouTube",
+  "description": "Let tyt request playback information for the selected YouTube video through this profile.",
+  "version": "1.0.0",
+  "permissions": ["nativeMessaging"],
+  "host_permissions": ["https://www.youtube.com/*"],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "Reconnect tyt"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7NyUNvPJGd/IYNxM04Ju7xA1zvhVMns8YldZygoDePJKjISL0B/WoAY27tubCCMXCy029n+nGZH6Wwixe1e1Tk72Xs+RFXOTXs+gL/awmMi4xVOt8ESzMRvFgduaaMpf8sA+35asMJ+fuQu8nP/BCgeYzPl/aoWDXQwLnwfPD78r1oYTjRT3B13qfyxGCOWhKHyX9Vf8qMq5elGStsfE8FWWvHiD+FpptUtuKiD2Busqe7bTTWeu7JelzKyFxI12TAhYw/+ULopCEpZSQzxcPuUckl97zZ7TkW1N21uGCkE4uUXKrMBk+fox7fZsdHCiJ+/IO335ZCJIeaLdoFpaAwIDAQAB"
+}

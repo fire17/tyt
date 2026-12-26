@@ -1,5 +1,11 @@
 # Release history
 
+## 1.8.0 · 2026-12-26
+
+- Add an optional connection to an already running Chrome profile for native playback on macOS and Linux. Chrome makes a signed-in YouTube watch request. Bun checks the selected tracks. No cookie export or browser launch is needed.
+- Let completed yt-dlp extraction proceed while a slower direct request is pending. The original quality and browser-specific fallback remain available.
+- Add `tyt chrome setup`, `status` and `remove`. Report `chrome` or `chrome-miss` in playback timings. YouTube may supply only a preview link even when signed in. Both live samples still required yt-dlp and took several seconds.
+
 ## 1.7.0 · 2026-12-26
 
 - Try native Bun resolution for public on-demand tracks. Verify opening ranges and reuse them in ffplay.

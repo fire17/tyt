@@ -18,7 +18,7 @@ await play("design of experiments", {
 })
 ```
 
-`onStage` can report `selected`, a resolver stage (`bun`, `yt-dlp` or `cached`), `resolved`, `buffered`, `fallback` and `playing`. The Bun resolver accepts complete public tracks after reading their opening bytes. A browser-backed yt-dlp fallback may start concurrently in auto mode. Only `playing` confirms an advancing decoder clock. No media links or credentials appear in these events. For independent seeking, volume control and shared state, use Mini.
+`onStage` can report `selected`, a resolver stage (`bun`, `chrome`, `yt-dlp` or `cached`), `resolved`, `buffered`, `fallback` and `playing`. The Bun resolver verifies opening bytes for public tracks and for tracks from the [optional Chrome connection](cli.md#optional-chrome-connection). A `chrome-miss` event indicates that the connection returned no usable selection. A browser-backed yt-dlp fallback may start concurrently in auto mode. Only `playing` confirms an advancing decoder clock. No media links or credentials appear in these events. For independent seeking, volume control and shared state, use Mini.
 
 ## Try Mini
 

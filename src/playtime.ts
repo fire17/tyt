@@ -1,6 +1,8 @@
 // Keep ffplay diagnostics private. Emit one playing event only after
 // two increasing clock readings. Launch and buffering are separate events.
 export type Stage =
+  | "chrome"
+  | "chrome-miss"
   | "bun"
   | "yt-dlp"
   | "cached"

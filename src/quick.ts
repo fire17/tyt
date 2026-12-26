@@ -1,3 +1,4 @@
+import { chromeVideo } from "./chrome";
 import { publicVideo, publicQuality } from "./public";
 import { config, offline } from "./config";
 import { clockReader, logArgs, type Mark } from "./playtime";
@@ -37,14 +38,29 @@ function openTracks(
   };
 }
 
-async function publicStart(url: string, options: Options, mode: string) {
+async function directStart(
+  url: string,
+  options: Options,
+  mode: string,
+  mark?: Mark,
+) {
   const quality = options.quality || "best";
   const id = url.slice(-11);
   const key = cacheKey("bun-v1", mode, id, quality);
   const hit = !options.fresh && (await cachedJson(key));
-  const raw =
-    hit && hit.id === id ? hit : await publicVideo(id, quality, options.signal);
-  if (!raw) return;
+  const connected =
+    !hit && mode === "auto"
+      ? await chromeVideo(id, quality, options.signal)
+      : undefined;
+  const raw = connected
+    ? connected.raw
+    : hit && hit.id === id
+      ? hit
+      : await publicVideo(id, quality, options.signal);
+  if (!raw) {
+    if (connected) mark?.("chrome-miss");
+    return;
+  }
   const opened = openTracks(raw, options, "bun");
   // A URL is not proof that media is readable. Verify the selected tracks
   // concurrently and hand those same opening ranges to ffplay.
@@ -52,8 +68,8 @@ async function publicStart(url: string, options: Options, mode: string) {
   try {
     await opened.reader.load();
     options.signal?.throwIfAborted();
-    if (!hit) void rememberJson(key, raw).catch(() => {});
-    return opened;
+    if (!connected && !hit) void rememberJson(key, raw).catch(() => {});
+    return { opened, via: connected ? ("chrome" as const) : ("bun" as const) };
   } catch (error) {
     opened.close();
     throw error;
@@ -75,14 +91,30 @@ async function resolve(input: PlaybackTarget, options: Options, mark?: Mark) {
       mark?.("cached");
       return openTracks(hit, options, "yt-dlp");
     }
-    const direct = publicStart(input.url, options, mode);
+    const cancel = new AbortController();
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, cancel.signal])
+      : cancel.signal;
+    const direct = directStart(
+      input.url,
+      { ...options, signal },
+      mode,
+      mark,
+    ).catch(() => undefined);
     input = withBackup(input, options);
-    const opened = await direct.catch(() => undefined);
+    // A slow page or media check must never hold up a completed extractor.
+    const resolved = input.pending
+      ? await Promise.race([
+          direct,
+          input.pending.then((output) => (output ? undefined : direct)),
+        ])
+      : await direct;
+    if (!resolved) cancel.abort();
     options.signal?.throwIfAborted();
-    if (opened) {
+    if (resolved) {
       input.cancelPending?.();
-      mark?.("bun");
-      return opened;
+      mark?.(resolved.via);
+      return resolved.opened;
     }
   }
   mark?.("yt-dlp");

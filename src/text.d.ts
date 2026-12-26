@@ -15,3 +15,7 @@ declare module "*/picker.html" {
   const text: string;
   export default text;
 }
+declare module "*/chrome/worker.js" {
+  const text: string;
+  export default text;
+}

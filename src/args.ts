@@ -59,6 +59,7 @@ Automation & setup
       --json                     Machine output, no interactive prompts
   -b, --browser NAME             Cookie source (auto, chrome:Default, firefox, none)
   tyt cache [status | clear]     Inspect or discard the private RAM cache
+  tyt chrome setup|status|remove Optional Chrome connection on macOS and Linux
   tyt config [--dir PATH]        Show or change persistent settings
   tyt config --browser NAME      Change the cookie source
   tyt browsers | login           List profiles or print sign-in instructions
@@ -170,6 +171,7 @@ export function parse(argv: string[]) {
     "cache",
     "config",
     "browsers",
+    "chrome",
     "login",
     "doctor",
     "update",

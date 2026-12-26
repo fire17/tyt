@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { chromeOrigin, chromeCommand, serveChrome } from "./chrome";
 import { parse, help, examples } from "./args";
 import { join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
@@ -89,6 +90,7 @@ function card(v: Video, long = false) {
     .join("\n   ");
 }
 async function main() {
+  if (argv[0] === chromeOrigin) return serveChrome();
   if (argv[0] === "__ram" && process.env.TYT_RAM_WORKER === "1")
     return serveCache();
   shareCache();
@@ -113,6 +115,8 @@ async function main() {
     thumbnail: v.thumbnail,
   };
   switch (cmd) {
+    case "chrome":
+      return say(await chromeCommand(query || "status"));
     case "cache": {
       if (query && query !== "status" && query !== "clear")
         throw Error("Use tyt cache status or tyt cache clear.");
@@ -173,6 +177,7 @@ async function main() {
       ];
       // Upgrade only known, unmodified stock skills.
       const previous = new Set([
+        "db10e58f3d711d610a3a7be5fab0cd2fdf4941c462d33b0f3c456a6ced09996b",
         "f7c674434bc8a52fbd54fd1022d82f6de6bb2cfe3a8b276e30836bc1888eaf10",
         "17791ff19d633b7d94fd0ca0fff5d6a44d0af7af0daae6e41fb99b20c0fe363a",
         "0e402bab6314856e07032ce9f184afc374ee17c5e14c3db254c6d8fc4d322190",
