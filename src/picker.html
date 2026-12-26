@@ -335,7 +335,8 @@
           >Paste a video link or try a topic to compare results.</span
         >
         <div class="flex">
-          <button id="login" hidden>Sign in</button
+          <span id="login" hidden
+            >Sign in at youtube.com in your chosen browser, then retry.</span
           ><button id="settings">Save folder</button>
         </div>
       </div>
@@ -518,11 +519,6 @@
         if (single) show(single);
       };
       $("settings").onclick = () => show(null);
-      $("login").onclick = () =>
-        task("Opening YouTube…", async () => {
-          await call("login");
-          set("status", "Sign in in your browser, then retry here.");
-        });
       $("cancel").onclick = () => sheet.close();
       sheet.oncancel = (e) => {
         if (waiting) e.preventDefault();

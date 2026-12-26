@@ -1,5 +1,12 @@
 # Release history
 
+## 1.1.0 · 2026-12-26
+
+- Removed automatic browser launches from login, the local picker and Quick Play. These commands now print links. The server cannot launch a browser.
+- Added no-display terminal audio with optional ffplay, direct binary streaming with --stdout, and headless automation.
+- Added --first, --pick with search, --list, --url, --options, original audio shortcuts and source-format selection. Use tyt raw for native yt-dlp options.
+- Updated the optional Codex skill, quick reference, built-in examples, help, and public install page.
+
 ## 1.0.0 · 2026-12-26
 
 - Search, inspect and select multiple videos in a terminal or inspect individual videos in the local picker.

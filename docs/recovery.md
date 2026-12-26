@@ -10,8 +10,8 @@
 | Private video or region limit | Report the service error | Use an account with legitimate access |
 | Interrupted transfer or existing file | Resume partial work and protect completed files | Change the destination for a second copy |
 | Corrupt preferences | Stop and show the file path | Move it aside and run tyt config |
-| Another app uses yt-dlp | Keep tyt options isolated from its config | Plain yt-dlp continues using its own preferences |
+| Another app uses yt-dlp | Keep normal tyt commands isolated from native config | Plain yt-dlp continues using its own preferences |
 | No free space, blocked network or rate limit | Bound retries and keep installed working versions | Resolve the underlying issue before retrying |
 
-The release installer manages its own executable. A source checkout stays on the commit you selected.
+The release installer manages its own executable. The explicit raw command uses native settings. A source checkout stays on the commit you selected.
 The updater trusts the named upstream GitHub release accounts and the official Node distribution over HTTPS. Digests detect incomplete or mismatched assets. They do not protect against a compromised publisher.

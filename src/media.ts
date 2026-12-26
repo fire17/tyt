@@ -180,6 +180,7 @@ function candidates(mode: string, search: boolean) {
   ];
 }
 export class SessionError extends Error {}
+type ChunkSink = (chunk: Uint8Array) => Promise<void>;
 const signIn =
   /sign in|confirm you.re|bot|cookies?|keychain|decrypt|login required|authentication|locked database|profile directory/i;
 async function run(
@@ -189,6 +190,7 @@ async function run(
   opt: Options,
   mode: string,
   showProgress = false,
+  sink?: ChunkSink,
 ) {
   const cmd = [
     tools.yt.path,
@@ -228,6 +230,15 @@ async function run(
     timeout: showProgress ? 0 : 90000,
   });
   const stdout = async () => {
+    if (sink) {
+      try {
+        for await (const chunk of proc.stdout) await sink(chunk);
+      } catch (error) {
+        proc.kill();
+        throw error;
+      }
+      return "";
+    }
     if (!showProgress) return new Response(proc.stdout).text();
     let pending = "",
       out = "";
@@ -267,7 +278,16 @@ async function request(
   args: string[],
   opt: Options,
   media = false,
+  sink?: ChunkSink,
 ) {
+  // After the first byte a retry would append a second stream to the first.
+  let started = false;
+  const forward = sink
+    ? async (chunk: Uint8Array) => {
+        started = true;
+        await sink(chunk);
+      }
+    : undefined;
   const mode = browser(opt.browser ?? config().browser);
   const search = source.startsWith("ytsearch");
   const merge = media && !["audio", "uhq"].includes(opt.quality || "");
@@ -277,12 +297,13 @@ async function request(
   for (const name of candidates(mode, search)) {
     if (opt.signal?.aborted) throw Error("Cancelled");
     try {
-      const execute = () => run(tools, source, args, opt, name, media);
+      const execute = () => run(tools, source, args, opt, name, media, forward);
       let output;
       try {
         output = await execute();
       } catch (e) {
         if (
+          started ||
           refreshed ||
           offline() ||
           e instanceof SessionError ||
@@ -295,11 +316,12 @@ async function request(
         tools = await prepare(true, merge);
         output = await execute();
       }
+      if (sink && !started) throw Error("No playable bytes received.");
       if (mode === "auto" && name !== "none")
         atomic(remembered, JSON.stringify({ name }));
       return output;
     } catch (e) {
-      if (!(e instanceof SessionError)) throw e;
+      if (started || !(e instanceof SessionError)) throw e;
       failure = e.message;
     }
   }
@@ -380,4 +402,60 @@ export async function download(input: string, opt: Options = {}) {
   const path = JSON.parse(lines.at(-1)!);
   if (!existsSync(path)) throw Error("Could not verify the saved path.");
   return { path, url, quality: opt.quality || "best" };
+}
+
+// Stream the source directly. No playback server, GUI, or output folder is needed.
+export async function stream(
+  input: string,
+  sink: ChunkSink,
+  opt: Options = {},
+) {
+  if (opt.quality === "mp3")
+    throw Error(
+      "MP3 conversion is available with tyt get. Use -q uhq for streamed audio.",
+    );
+  await request(
+    video(input),
+    [
+      ...format(opt.quality),
+      "--quiet",
+      "--no-progress",
+      "--match-filter",
+      "!is_live & !is_upcoming",
+      "-o",
+      "-",
+    ],
+    opt,
+    true,
+    sink,
+  );
+}
+
+// Explicit native mode preserves yt-dlp's CLI semantics and user configuration.
+// Pass argv directly. No shell expansion or implicit browser launch.
+export async function raw(args: string[]) {
+  const tools = await prepare(false, true);
+  const dirs = [tools.ffmpeg, tools.ffprobe, tools.node].map((x) =>
+    dirname(x!.path),
+  );
+  const proc = Bun.spawn(
+    [
+      tools.yt.path,
+      "--js-runtimes",
+      "node:" + tools.node.path,
+      "-P",
+      config().dir,
+      ...(args.length ? args : ["--help"]),
+    ],
+    {
+      env: {
+        ...process.env,
+        PATH: [...dirs, process.env.PATH || ""].join(delimiter),
+      },
+      stdin: "inherit",
+      stdout: "inherit",
+      stderr: "inherit",
+    },
+  );
+  return proc.exited;
 }

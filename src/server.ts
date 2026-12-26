@@ -1,5 +1,5 @@
 import html from "./picker.html" with { type: "text" };
-import { config, save, openUrl } from "./config";
+import { config, save } from "./config";
 import { streams, proxy } from "./stream";
 import { download, inspect, search, isLink, SessionError } from "./media";
 import icon from "../assets/favicon.svg" with { type: "text" };
@@ -79,9 +79,6 @@ export function serve(
             return Response.json(start || null);
           case "/config":
             return Response.json(dir ? save({ dir }) : config());
-          case "/login":
-            openUrl("https://www.youtube.com/", config().browser);
-            return Response.json({ ok: true });
           case "/search":
             return Response.json(
               isLink(input) ? [await load(input)] : await search(input, 9, opt),

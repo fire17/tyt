@@ -104,33 +104,3 @@ export function browsers() {
     available.push("safari");
   return available;
 }
-export function openUrl(url: string, profile = "auto") {
-  const chrome =
-    profile === "chrome:Default" ||
-    profile === "chrome" ||
-    (profile === "auto" && browsers()[0] === "chrome:Default");
-  const path = win
-    ? join(
-        process.env.PROGRAMFILES || "C:\\Program Files",
-        "Google",
-        "Chrome",
-        "Application",
-        "chrome.exe",
-      )
-    : mac
-      ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-      : Bun.which("google-chrome");
-  const args =
-    chrome && path && existsSync(path)
-      ? [path, "--profile-directory=Default", url]
-      : win
-        ? ["rundll32.exe", "url.dll,FileProtocolHandler", url]
-        : [mac ? "open" : "xdg-open", url];
-  try {
-    Bun.spawn(args, {
-      stdout: "ignore",
-      stderr: "ignore",
-      stdin: "ignore",
-    }).unref();
-  } catch {}
-}

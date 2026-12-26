@@ -1,0 +1,208 @@
+import { parseArgs } from "node:util";
+import { isLink, video, format } from "./media";
+import { browser } from "./config";
+
+export const help = `tyt  ·  Search, inspect, play and save YouTube media
+
+  tyt URL                        Save the best available video
+  tyt "words"                    Pick interactively, or list when scripted
+  tyt search "words" -n 5        List five matches without downloading
+  tyt "words" --first            Save the top result without asking
+  tyt "words" --pick 1,3         Save specific results in order
+  tyt get URL [URL ...]          Save a batch
+  tyt info URL                   Show title, description, cover and chapters
+  tyt formats URL                List source IDs, codecs and bitrates
+  tyt play URL -a                Listen without a window when ffplay is available
+  tyt play URL --stdout          Stream bytes into a pipe, no local player
+  tyt ui                         Print a private local picker link
+  tyt raw --help                 Show native yt-dlp options
+
+Inputs & actions   Flags can go before or after the input
+  -s, --search "words"           List results for the supplied search phrase
+  -u, --url URL                  Specify the video explicitly
+  -l, --list                     List only, no prompts or downloads
+  -n, --limit N                  Show 1–25 results (default 6)
+  -1, --first                    Choose the first match (downloads by default)
+      --pick 1,3                 Choose one or more numbered matches
+  -i, --info                     Inspect without downloading
+  -F, --formats, --options       Show available formats without downloading
+  -p, --play                     Play a URL or selected search result
+      --link                     Return a manual player link even for audio
+      --stdout                   Pipe media bytes to another program
+      --download                 Request a download explicitly
+
+Files & quality
+  -a, --audio                    UHQ original audio only, no conversion
+      --mp3                      Convert audio to MP3
+  -q, --quality QUALITY          best, mp4, 720p, uhq, mp3 or format:ID
+  -f, --format ID                Specific video or audio source ID
+  -d, --dir PATH                 Override ~/Downloads for this transfer
+      --subs en,fr               Save captions when available
+      --thumbnail                Save the cover alongside the file
+
+Automation & setup
+      --headless                 Suppress prompts and terminal players
+      --json                     Machine output, no interactive prompts
+  -b, --browser NAME             Cookie source (auto, chrome:Default, firefox, none)
+  tyt config [--dir PATH]        Show or change persistent settings
+  tyt config --browser NAME      Change the cookie source
+  tyt browsers | login           List profiles or print sign-in instructions
+  tyt doctor [--fix] | update    Check helpers or refresh versions
+  tyt skill install              Install or update the optional Codex skill
+  tyt examples                   Show common commands
+  -h, --help    -V, --version
+
+tyt never opens a browser for you. Stop a link server with Ctrl+C.`;
+
+export const examples = `tyt search "design of experiments" -n 5
+tyt "design of experiments" --first -q 720p
+tyt "design of experiments" --pick 1,3 -a
+tyt "https://www.youtube.com/watch?v=5oULEuOoRd0" -q 1080p -d ./clips
+tyt -F 5oULEuOoRd0
+tyt --info 5oULEuOoRd0 --json
+tyt play 5oULEuOoRd0 -a
+tyt play 5oULEuOoRd0 -a --stdout | ffplay -nodisp -autoexit -i -
+tyt get 5oULEuOoRd0 --thumbnail --subs en
+tyt raw --list-formats "https://www.youtube.com/watch?v=5oULEuOoRd0"`;
+
+export function parse(argv: string[]) {
+  const { positionals, values: v } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    strict: true,
+    options: {
+      json: { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+      version: { type: "boolean", short: "V" },
+      dir: { type: "string", short: "d" },
+      quality: { type: "string", short: "q" },
+      browser: { type: "string", short: "b" },
+      limit: { type: "string", short: "n" },
+      pick: { type: "string" },
+      subs: { type: "string" },
+      thumbnail: { type: "boolean" },
+      fix: { type: "boolean" },
+      "no-open": { type: "boolean" },
+      headless: { type: "boolean" },
+      stdout: { type: "boolean" },
+      link: { type: "boolean" },
+      search: { type: "boolean", short: "s" },
+      url: { type: "string", short: "u" },
+      list: { type: "boolean", short: "l" },
+      first: { type: "boolean", short: "1" },
+      info: { type: "boolean", short: "i" },
+      play: { type: "boolean", short: "p" },
+      formats: { type: "boolean", short: "F" },
+      options: { type: "boolean" },
+      download: { type: "boolean" },
+      audio: { type: "boolean", short: "a" },
+      "audio-only": { type: "boolean" },
+      mp3: { type: "boolean" },
+      format: { type: "string", short: "f" },
+    },
+  });
+  if (v.browser !== undefined) browser(v.browser);
+  const choices = [
+    v.quality,
+    v.audio || v["audio-only"] ? "uhq" : undefined,
+    v.mp3 ? "mp3" : undefined,
+    v.format !== undefined ? "format:" + v.format : undefined,
+  ].filter((x) => x !== undefined);
+  if (choices.length > 1)
+    throw Error("Choose one of --quality, --audio, --mp3 or --format.");
+  v.quality = choices[0];
+  if (v.quality !== undefined) format(v.quality);
+  if (v.first && v.pick !== undefined)
+    throw Error("Choose either --first or --pick.");
+  if (v.first) v.pick = "1";
+  if (v.pick !== undefined && !/^\d+(,\s*\d+)*$/.test(v.pick))
+    throw Error("Use --pick 1,3 or --first.");
+  if (
+    v.limit !== undefined &&
+    (!Number.isInteger(+v.limit) || +v.limit < 1 || +v.limit > 25)
+  )
+    throw Error("Limit must be 1–25.");
+  const known = [
+    "help",
+    "examples",
+    "config",
+    "browsers",
+    "login",
+    "doctor",
+    "update",
+    "skill",
+    "ui",
+    "get",
+    "download",
+    "dl",
+    "info",
+    "play",
+    "formats",
+    "options",
+    "search",
+    "list",
+  ];
+  const rest = [...positionals];
+  let cmd = !v.search && known.includes(rest[0]) ? rest.shift()! : "quick";
+  if (
+    v.search &&
+    ["get", "play", "info", "formats"].includes(rest[0]) &&
+    argv.indexOf(rest[0]) === 0
+  )
+    cmd = rest.shift()!;
+  if (cmd === "dl" || cmd === "download") cmd = "get";
+  if (cmd === "options") cmd = "formats";
+  const forceSearch =
+    !!v.search ||
+    cmd === "search" ||
+    (!!v.pick && rest.length === 1 && /^[\w-]{11}$/.test(rest[0]));
+  if (v.url !== undefined) {
+    if (rest.length || forceSearch)
+      throw Error("Use --url alone or pass URLs directly.");
+    rest.push(video(v.url));
+  }
+  const list = !!v.list || cmd === "list";
+  const actions = new Set([
+    ...(["get", "play", "info", "formats"].includes(cmd) ? [cmd] : []),
+    ...(list ? ["list"] : []),
+    ...(v.play || v.stdout || v.link ? ["play"] : []),
+    ...(v.info ? ["info"] : []),
+    ...(v.formats || v.options ? ["formats"] : []),
+    ...(v.download ? ["get"] : []),
+  ]);
+  if (actions.size > 1 || (list && v.pick))
+    throw Error(
+      "Choose one action. --list cannot be combined with a selection.",
+    );
+  const media = [
+    "quick",
+    "search",
+    "list",
+    "get",
+    "play",
+    "info",
+    "formats",
+  ].includes(cmd);
+  if (!media && (actions.size || v.pick))
+    throw Error("That action requires a video or search query.");
+  if (actions.size) cmd = [...actions][0];
+  if (cmd === "quick" && v.search) cmd = "search";
+  if (cmd === "search" && v.pick) cmd = "get";
+  if (cmd === "play" && v.quality === "mp3")
+    throw Error(
+      "Use --audio to play original audio or tyt get --mp3 to convert it.",
+    );
+  if (v.stdout && (v.json || v.link || v["no-open"]))
+    throw Error("Use --stdout without JSON or link mode.");
+  if (
+    v.stdout &&
+    (rest.length !== 1 || forceSearch || !isLink(rest[0])) &&
+    !v.pick
+  )
+    throw Error("Use --stdout with a single video or --first.");
+  if (v.stdout && v.pick?.includes(","))
+    throw Error("Stream one selection at a time.");
+  if (v.help || (!rest.length && ((cmd === "quick" && !v.search) || v.options)))
+    cmd = "help";
+  return { cmd, rest, v, forceSearch };
+}

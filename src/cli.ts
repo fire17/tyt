@@ -1,27 +1,19 @@
 #!/usr/bin/env bun
-import { parseArgs } from "node:util";
+import { parse, help, examples } from "./args";
 import { join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
-import {
-  browsers,
-  config,
-  save,
-  prefs,
-  openUrl,
-  home,
-  atomic,
-  browser,
-} from "./config";
+import { browsers, config, save, prefs, home, atomic } from "./config";
 import { version, prepare } from "./tools";
 import {
   search,
   info,
   download,
+  stream,
+  raw,
   choose,
   video,
   isLink,
   SessionError,
-  format,
   type Video,
   type Options,
 } from "./media";
@@ -29,31 +21,39 @@ import { serve } from "./server";
 import skill from "../skills/tyt/SKILL.md" with { type: "text" };
 import meta from "../skills/tyt/agents/openai.yaml" with { type: "text" };
 
-const help = `tyt  ·  YouTube from your terminal
-  tyt ui                        Open the visual picker on this computer
-  tyt "search terms"            Select one or more results interactively
-  tyt search "terms" -n 8       List results without downloading
-  tyt play URL [-q uhq]         Quick Play in your browser, no saved file
-  tyt info URL                  Show description, thumbnail and formats
-  tyt get URL [URL ...]         Save videos (also works as tyt URL)
-  tyt get "terms" --pick 1,3    Save specific results from a new search
-  tyt config                    Show current defaults
-  tyt config --dir ~/Videos     Change the default folder
-  tyt browsers                  List available default profiles
-  tyt login                     Open YouTube to create or refresh a session
-  tyt doctor [--fix]            Check tools and refresh managed copies
-  tyt update                    Check for updates now
-  tyt skill install             Install the optional Codex skill
-
-  -q, --quality best | mp4 | 720p | uhq | mp3 | format:ID    Video height is a ceiling
-  -d, --dir PATH                 Override the folder for this download
-  -b, --browser auto | chrome:Default | firefox | none
-  --subs en,fr   --thumbnail    Save captions or cover alongside the file
-  --json                        Machine output with no interactive prompts
-  --version                     Print the version`;
 const argv = process.argv.slice(2);
 let json = argv.includes("--json");
-const interactive = () => !json && process.stdin.isTTY && process.stdout.isTTY;
+let headless = process.env.TYT_HEADLESS === "1";
+const interactive = () =>
+  !headless && !json && process.stdin.isTTY && process.stdout.isTTY;
+async function pipeMedia(url: string, opt: Options, player?: string) {
+  const child = player
+    ? Bun.spawn(
+        [player, "-nodisp", "-autoexit", "-loglevel", "error", "-i", "pipe:0"],
+        { stdin: "pipe", stdout: "ignore", stderr: "inherit" },
+      )
+    : undefined;
+  const output = child?.stdin ?? Bun.stdout.writer();
+  try {
+    await stream(
+      url,
+      async (chunk) => {
+        output.write(chunk);
+        await output.flush();
+      },
+      opt,
+    );
+    if (child) {
+      await child.stdin.end();
+      if ((await child.exited) !== 0)
+        throw Error(
+          "Terminal audio playback stopped. Use --link for the local player.",
+        );
+    }
+  } finally {
+    if (child && child.exitCode === null) child.kill();
+  }
+}
 const say = (obj: unknown, human?: string) =>
   console.log(
     json ? JSON.stringify(obj) : (human ?? JSON.stringify(obj, null, 2)),
@@ -102,29 +102,17 @@ function card(v: Video, long = false) {
     .join("\n   ");
 }
 async function main() {
-  const { positionals, values: v } = parseArgs({
-    args: argv,
-    allowPositionals: true,
-    strict: true,
-    options: {
-      json: { type: "boolean" },
-      help: { type: "boolean", short: "h" },
-      version: { type: "boolean", short: "V" },
-      dir: { type: "string", short: "d" },
-      quality: { type: "string", short: "q" },
-      browser: { type: "string", short: "b" },
-      limit: { type: "string", short: "n" },
-      pick: { type: "string" },
-      subs: { type: "string" },
-      thumbnail: { type: "boolean" },
-      fix: { type: "boolean" },
-      "no-open": { type: "boolean" },
-    },
-  });
+  if (argv[0] === "raw") {
+    json = false;
+    process.exitCode = await raw(argv.slice(1));
+    return;
+  }
+  const { cmd, rest, v, forceSearch } = parse(argv);
   json = !!v.json;
+  headless ||= !!v.headless || !!v.stdout;
   if (v.version) return say({ version }, version);
-  if (v.help || !positionals.length) return say({ help }, help);
-  let [cmd, ...rest] = positionals;
+  if (v.stdout && process.stdout.isTTY)
+    throw Error("Pipe --stdout into another program or redirect it to a file.");
   const query = rest.join(" ").trim();
   const opt: Options = {
     dir: v.dir,
@@ -133,9 +121,9 @@ async function main() {
     subs: v.subs,
     thumbnail: v.thumbnail,
   };
-  if (v.browser !== undefined) browser(v.browser);
-  if (v.quality !== undefined) format(v.quality);
   switch (cmd) {
+    case "examples":
+      return say({ examples }, examples);
     case "help":
       return say({ help }, help);
     case "config": {
@@ -154,7 +142,6 @@ async function main() {
       return say({ available: browsers(), preference: config().browser });
     case "login": {
       const url = "https://www.youtube.com/";
-      if (!json && !v["no-open"]) openUrl(url, v.browser ?? config().browser);
       return say(
         { url, action: "Sign in with your chosen browser and retry." },
         "Sign in at " +
@@ -187,64 +174,115 @@ async function main() {
         [join(dir, "SKILL.md"), skill],
         [join(dir, "agents", "openai.yaml"), meta],
       ];
+      // Accept the exact bundled 1.0 skill during upgrades. Preserve all other edits.
       for (const [path, text] of targets)
-        if (existsSync(path) && readFileSync(path, "utf8") !== text)
+        if (
+          existsSync(path) &&
+          readFileSync(path, "utf8") !== text &&
+          !(
+            path.endsWith("SKILL.md") &&
+            new Bun.CryptoHasher("sha256")
+              .update(readFileSync(path))
+              .digest("hex") ===
+              "76f80b0b4fb76eee136b5b0c2247735c8ea858b9ff453e8bf3c4b2285bdfe4fc"
+          )
+        )
           throw Error("Existing skill differs. Review " + path);
       for (const [path, text] of targets) atomic(path, text);
       return say({ dir }, "Installed in " + dir);
     }
     case "ui": {
-      if (json) throw Error("Use search, info or get for JSON output.");
       const url = serve(undefined, v.browser);
-      console.log("Local picker  " + url + "\nStop with Ctrl+C.");
-      if (!v["no-open"]) openUrl(url);
+      say(
+        { url },
+        "Local picker  " + url + "\nOpen this link manually. Stop with Ctrl+C.",
+      );
       return;
     }
-    case "info": {
-      if (rest.length !== 1) throw Error("Provide one URL.");
-      const item = await info(rest[0], opt);
-      return say(item, card(item, true));
-    }
-    case "play":
-    case "search":
-    case "get":
-      break;
-    default:
-      rest = positionals;
-      cmd = "quick";
   }
   if (!rest.length) throw Error("Provide a video URL or a search phrase.");
   let links = rest;
-  if (cmd === "search" || !isLink(rest[0])) {
-    if (cmd === "get" && !v.pick && !interactive())
-      throw Error("Pass a URL or use --pick to select search results.");
-    const results = await search(rest.join(" "), Number(v.limit ?? 6), opt);
+  const byQuery = forceSearch || !isLink(rest[0]);
+  if (byQuery) {
+    if (
+      !v.pick &&
+      ["get", "info", "formats", "play"].includes(cmd) &&
+      !interactive()
+    )
+      throw Error(
+        "Pass a URL or select a search result with --first or --pick.",
+      );
+    const results = await search(
+      query,
+      Number(v.limit ?? (v.first ? 1 : 6)),
+      opt,
+    );
     const list =
       results.map((item, i) => i + 1 + ". " + card(item)).join("\n\n") ||
       "No matching videos.";
-    if (cmd === "search" || (!interactive() && !v.pick) || !results.length)
+    if (cmd === "search" || cmd === "list" || (!interactive() && !v.pick))
       return say(results, list);
+    if (!results.length) throw Error("No matching videos.");
     if (!v.pick) console.log(list);
     const selection =
       v.pick ?? prompt("\nPick one or more numbers (1,3) · Enter cancels");
     if (!selection) return;
     links = choose(results.length, selection).map((i) => results[i].url);
-  } else if (v.pick) throw Error("Use --pick with search terms.");
+  } else if (v.pick) throw Error("Use --first or --pick with search terms.");
+  if (cmd === "info" || cmd === "formats" || cmd === "list") {
+    if (links.length !== 1) throw Error("Inspect one video at a time.");
+    const item = await info(links[0], opt);
+    if (cmd === "formats") {
+      const lines = item.formats.map((f: any) =>
+        [
+          String(f.id).padEnd(12),
+          f.video === "none" ? "audio" : f.height + "p",
+          f.ext,
+          f.video === "none" ? f.audio : f.video,
+          f.fps ? f.fps + "fps" : "",
+          f.bitrate ? Math.round(f.bitrate) + "kb/s" : "",
+          f.language,
+          f.bytes ? (f.bytes / 1048576).toFixed(1) + "MiB" : "",
+        ]
+          .filter(Boolean)
+          .join("  "),
+      );
+      return say(
+        item.formats,
+        [
+          item.title,
+          "Use -f ID for a source or -a for original audio.",
+          ...lines,
+        ].join("\n"),
+      );
+    }
+    return say(item, card(item, true));
+  }
   if (cmd === "play") {
     if (links.length !== 1)
       throw Error("Quick Play takes one video at a time.");
-    const url = serve(
-      { input: video(links[0]), quality: v.quality || "best" },
-      v.browser,
-    );
+    const input = video(links[0]);
+    if (v.stdout) return pipeMedia(input, opt);
+    if (
+      interactive() &&
+      !v.link &&
+      !v["no-open"] &&
+      ["uhq", "audio"].includes(v.quality || "")
+    ) {
+      const ffplay = Bun.which("ffplay");
+      if (ffplay) {
+        console.error("Playing audio in the terminal. Stop with Ctrl+C.");
+        return pipeMedia(input, opt, ffplay);
+      }
+    }
+    const url = serve({ input, quality: v.quality || "best" }, v.browser);
     say(
       { url },
-      "Quick Play  " + url + "\nKeep this terminal open. Stop with Ctrl+C.",
+      "Quick Play  " + url + "\nOpen this link manually. Stop with Ctrl+C.",
     );
-    if (!json && !v["no-open"]) openUrl(url);
     return;
   }
-  if (!opt.quality && interactive() && cmd === "quick") {
+  if (!opt.quality && interactive() && byQuery && !v.pick && cmd === "quick") {
     opt.quality =
       prompt("Quality · best / mp4 / 720p / uhq / mp3", "best") || "best";
   }

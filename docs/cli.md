@@ -1,0 +1,73 @@
+# tyt CLI quick reference
+
+Run `tyt examples` for copyable examples or `tyt --help` for all flags. The commands below work from an ordinary terminal. Quote links containing `&` or `?`. You can put flags before or after the input.
+
+## Find the right video
+
+```sh
+tyt search "design of experiments" -n 5
+tyt -s "design of experiments" -n 5 --json
+tyt "design of experiments" --list
+tyt "design of experiments"
+```
+
+The first three commands list matches without downloading. The fourth lets you choose by number in a terminal. In a script it just lists the results. A typical result includes the title, channel, duration, views, video link, thumbnail URL and a description excerpt.
+
+## Choose what to save
+
+```sh
+tyt "https://www.youtube.com/watch?v=5oULEuOoRd0"
+tyt -q 720p "https://youtu.be/5oULEuOoRd0" -d ./clips
+tyt "design of experiments" --first
+tyt "design of experiments" -1 -a
+tyt "design of experiments" --pick 1,3 -q 1080p
+tyt get 5oULEuOoRd0 --subs en,es --thumbnail
+```
+
+A direct URL or video ID downloads immediately. `--first` saves the first search result without prompting. `--pick` saves multiple results in the requested order. Each invocation runs a fresh search. Reuse the IDs to keep a previous selection stable.
+
+## Inspect without downloading
+
+```sh
+tyt info "design of experiments" --first
+tyt --info 5oULEuOoRd0 --json
+tyt -F 5oULEuOoRd0
+tyt --url "https://youtu.be/5oULEuOoRd0" --options
+```
+
+`-F` shows the source IDs, codecs, resolutions and estimated sizes. `-f 137` selects source 137 when offered. Silent video sources are paired with audio. Use `-a` to preserve the best original audio-only stream or `--mp3` for conversion. `-q 720p` limits the height to 720 pixels. The default is the best available video.
+
+## Play or stream
+
+```sh
+tyt play 5oULEuOoRd0 -a
+tyt play "design of experiments" --first -a
+tyt play 5oULEuOoRd0 -q 1080p --link
+tyt play 5oULEuOoRd0 -a --stdout | ffplay -nodisp -autoexit -i -
+tyt play 5oULEuOoRd0 --stdout | ffprobe -v error -show_streams -
+```
+
+No browser launches automatically. Interactive audio plays without a window if `ffplay` is already available. Otherwise you get a private player URL. Video playback and `tyt ui` also print links. Open one manually if desired and stop the server with Ctrl+C.
+
+Use `--stdout` for binary media streams. Pipe into a consumer that understands the source container. `--json` and `--stdout` are mutually exclusive. Do not print media bytes into your terminal. Start `tyt play ID --json` for a private player link instead.
+
+## Settings and automation
+
+| Command | Effect |
+| --- | --- |
+| `tyt config` | Show current settings |
+| `tyt config --dir ~/Videos` | Remember a new default folder |
+| `tyt get 5oULEuOoRd0 -d ./clips` | Override the folder once |
+| `tyt info 5oULEuOoRd0 -b none` | Use no browser cookies on this request |
+| `tyt config -b chrome:Default` | Read an existing local Chrome session |
+| `tyt config -b auto` | Restore automatic session selection |
+| `tyt login` | Print sign-in instructions |
+| `tyt doctor --fix` | Recheck tools and repair missing ones |
+| `tyt update` | Check for new releases |
+| `tyt skill install` | Install or refresh the Codex skill |
+| `tyt raw --help` | List native yt-dlp options |
+| `tyt raw --list-formats "https://youtu.be/5oULEuOoRd0"` | Forward native options directly |
+
+Use `--headless` or set `TYT_HEADLESS=1` to suppress interactive choices and local audio players. `--json` is also noninteractive. Session access can still require an operating system prompt. Choose `-b none` when all browser access must be avoided.
+
+`tyt raw` uses native yt-dlp flags and configuration. Use it only with options you trust. Normal tyt commands ignore native configuration and use tyt settings. For repeatable scripts, pass the video ID as a separate argument and check the exit code. Only save content you have permission to download.

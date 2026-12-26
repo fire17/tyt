@@ -176,7 +176,8 @@ import {join} from 'node:path'
 const a=process.argv.slice(2)
 if(['-version','--version'].includes(a[0]))console.log('24.11.0')
 else if(a.includes('--cookies-from-browser')){console.error('ERROR: Sign in');process.exit(1)}
-else if(a.includes('-J'))console.log(JSON.stringify({entries:[{id:'Abc_-012345',title:'A'}]}))
+else if(a.includes('-J'))console.log(JSON.stringify({entries:[{id:'Abc_-012345',title:'A'},{id:'Abc_-012346',title:'B'}]}))
+else if(a.includes('-o')&&a[a.indexOf('-o')+1]==='-')process.stdout.write(Buffer.from([0,1,255,10,0]))
 else {
  const path=join(a[a.indexOf('-P')+1],'fixture.webm')
  writeFileSync(path,'sample')
@@ -185,6 +186,26 @@ else {
     for (const n of ["yt-dlp", "ffprobe", "ffmpeg", "node"])
       writeFileSync(join(tools, n), stub, { mode: 0o755 });
     expect(cli("search", "topic").data[0].title).toBe("A");
+    expect(cli("-s", "topic", "--list").data.length).toBe(2);
+    expect(cli("search", "topic", "--first", "-a").data.files[0].quality).toBe(
+      "uhq",
+    );
+    expect(
+      cli("--pick", "2,1", "topic").data.files.map((f: any) => f.url.slice(-1)),
+    ).toEqual(["6", "5"]);
+    expect(cli("topic", "-1", "-q", "720p").data.files[0].quality).toBe("720p");
+    expect(
+      cli("--url", "https://youtu.be/" + id, "-f", "137").data.files[0].quality,
+    ).toBe("format:137");
+    const stream = Bun.spawnSync(
+      [process.execPath, "src/cli.ts", "play", id, "--stdout", "-a"],
+      {
+        env: { ...process.env, TYT_HOME: tmp, TYT_OFFLINE: "1" },
+        timeout: 10000,
+      },
+    );
+    expect(stream.exitCode).toBe(0);
+    expect([...stream.stdout]).toEqual([0, 1, 255, 10, 0]);
     const out = join(tmp, "extra 25%");
     const r = cli("get", id, "bad", "--dir", out, "-q", "uhq");
     expect(r.code).toBe(1);
