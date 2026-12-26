@@ -1,0 +1,25 @@
+name: CI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: bun test
+      - run: bun run build
+      - run: bun dist/tyt.mjs --version
+      - run: bun run native
+      - run: ./dist/tyt config --json
+      - run: ./dist/tyt --version
+      - if: runner.os == 'Linux'
+        run: shellcheck install.sh

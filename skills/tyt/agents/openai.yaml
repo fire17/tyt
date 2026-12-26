@@ -1,0 +1,4 @@
+interface:
+  display_name: "tyt"
+  short_description: "Search YouTube and save selected media locally"
+  default_prompt: "Use $tyt to find YouTube videos, compare formats and download my selection."

@@ -1,0 +1,17 @@
+{
+  "name": "@fire17/tyt",
+  "version": "1.0.0",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "tyt": "src/cli.ts"
+  },
+  "exports": "./src/client.ts",
+  "scripts": {
+    "build": "bun build src/cli.ts --target=bun --outfile dist/tyt.mjs",
+    "test": "bun test",
+    "native": "bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig src/cli.ts --outfile dist/tyt",
+    "standalone": "bun pack.ts"
+  },
+  "repository": "github:fire17/tyt"
+}

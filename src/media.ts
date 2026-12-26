@@ -1,0 +1,383 @@
+import { mkdirSync, existsSync } from "node:fs";
+import { join, dirname, delimiter } from "node:path";
+import {
+  browser,
+  browsers,
+  config,
+  directory,
+  offline,
+  root,
+  atomic,
+  read,
+} from "./config";
+import { prepare, type Tools } from "./tools";
+
+export type Options = {
+  browser?: string;
+  dir?: string;
+  quality?: string;
+  subs?: string;
+  thumbnail?: boolean;
+  progress?: (line: string) => void;
+  signal?: AbortSignal;
+};
+export function video(input: string) {
+  let id = "";
+  if (/^[\w-]{11}$/.test(input)) id = input;
+  else {
+    let u: URL;
+    try {
+      u = new URL(
+        /^(?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be)\//i.test(input)
+          ? "https://" + input
+          : input,
+      );
+    } catch {
+      throw Error("Provide a YouTube video URL or ID.");
+    }
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.port)
+      throw Error("Invalid YouTube URL.");
+    const host = u.hostname.replace(/^(www|m|music)\./, "");
+    if (host === "youtu.be") id = u.pathname.split("/")[1];
+    if (host === "youtube.com" || host === "youtube-nocookie.com") {
+      id =
+        u.pathname === "/watch"
+          ? u.searchParams.get("v") || ""
+          : u.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]+)/)?.[1] || "";
+    }
+  }
+  if (!/^[\w-]{11}$/.test(id))
+    throw Error(
+      "Expected a single YouTube video. Playlists and other sites are excluded.",
+    );
+  return "https://www.youtube.com/watch?v=" + id;
+}
+export function isLink(value: string) {
+  return /^(?:https?:\/\/|(?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be)\/|[\w-]{11}$)/i.test(
+    value,
+  );
+}
+export function choose(items: number, spec: string) {
+  const indices = [...new Set(spec.split(",").map((x) => Number(x.trim())))];
+  if (
+    !indices.length ||
+    !indices.every((i) => Number.isInteger(i) && i >= 1 && i <= items)
+  )
+    throw Error("Pick numbers from 1 to " + items + ", separated by commas.");
+  return indices.map((i) => i - 1);
+}
+export function format(q = "best") {
+  if (q === "audio" || q === "uhq")
+    return ["-f", "bestaudio", "--fixup", "never"];
+  if (q === "mp3")
+    return [
+      "-f",
+      "bestaudio",
+      "-x",
+      "--audio-format",
+      "mp3",
+      "--audio-quality",
+      "0",
+    ];
+  if (/^format:[0-9]+(?:-[a-zA-Z0-9]+)*$/.test(q)) {
+    const id = q.slice(7);
+    return ["-f", id + "[acodec=none]+ba/" + id];
+  }
+  if (q === "best") return ["-f", "bv*+ba/b"];
+  if (q === "mp4")
+    return [
+      "-f",
+      "bv[ext=mp4][vcodec^=avc]+ba[ext=m4a]/b[ext=mp4]/bv[ext=mp4]+ba[ext=m4a]",
+      "--merge-output-format",
+      "mp4",
+    ];
+  if (!/^\d{2,4}p?$/.test(q) || parseInt(q) < 72 || parseInt(q) > 8640)
+    throw Error("Choose best, mp4, uhq, mp3, format:ID or a height like 720p.");
+  const cap = "[height<=" + parseInt(q) + "]";
+  return ["-f", "bv*" + cap + "+ba/b" + cap];
+}
+export function clean(s: unknown) {
+  return String(s ?? "")
+    .replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "")
+    .trim();
+}
+export function describe(e: any) {
+  const id = String(e.id),
+    url = video(id);
+  const heights = [
+    ...new Set<number>(
+      (e.formats || [])
+        .filter(
+          (f: any) => f.height && f.vcodec && f.vcodec !== "none" && !f.has_drm,
+        )
+        .map((f: any) => f.height),
+    ),
+  ].sort((a, b) => b - a);
+  const thumb = e.thumbnail || e.thumbnails?.at(-1)?.url;
+  return {
+    id,
+    url,
+    title: clean(e.title) || id,
+    channel: clean(e.channel || e.uploader),
+    channelUrl: e.channel_url || e.uploader_url || null,
+    description: clean(e.description),
+    thumbnail: /^https:\/\/(?:i\d?|i[a-z]+)\.ytimg\.com\//.test(thumb)
+      ? thumb
+      : "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg",
+    duration: e.duration ?? null,
+    views: e.view_count ?? null,
+    likes: e.like_count ?? null,
+    uploaded: e.upload_date ?? null,
+    live: e.live_status ?? null,
+    chapters: (e.chapters || []).map((c: any) => ({
+      title: clean(c.title),
+      start: c.start_time,
+    })),
+    subtitles: Object.keys(e.subtitles || {}),
+    autoCaptions: Object.keys(e.automatic_captions || {}),
+    heights,
+    formats: (e.formats || [])
+      .filter(
+        (f: any) => !f.has_drm && (f.acodec !== "none" || f.vcodec !== "none"),
+      )
+      .map((f: any) => ({
+        id: f.format_id,
+        ext: f.ext,
+        height: f.height ?? null,
+        fps: f.fps ?? null,
+        video: f.vcodec,
+        audio: f.acodec,
+        bytes: f.filesize ?? f.filesize_approx ?? null,
+        language: f.language ?? null,
+        bitrate: f.abr ?? null,
+        sampleRate: f.asr ?? null,
+        quality: f.quality ?? null,
+        track: f.format_note ?? null,
+        channels: f.audio_channels ?? null,
+        playable: f.protocol === "https" && !!f.url,
+      })),
+  };
+}
+export type Video = ReturnType<typeof describe>;
+const remembered = join(root, "last-browser.json");
+function candidates(mode: string, search: boolean) {
+  if (mode !== "auto") return [browser(mode)];
+  const found = browsers();
+  let preferred = "";
+  try {
+    preferred = read(remembered, { name: "" }).name;
+  } catch {}
+  const first = found.includes(preferred)
+    ? preferred
+    : found.find((n) => n === "chrome:Default");
+  return [
+    ...new Set([
+      ...(search ? ["none"] : []),
+      ...(first ? [first] : []),
+      "none",
+      ...found,
+    ]),
+  ];
+}
+export class SessionError extends Error {}
+const signIn =
+  /sign in|confirm you.re|bot|cookies?|keychain|decrypt|login required|authentication|locked database|profile directory/i;
+async function run(
+  tools: Tools,
+  source: string,
+  args: string[],
+  opt: Options,
+  mode: string,
+  showProgress = false,
+) {
+  const cmd = [
+    tools.yt.path,
+    "--ignore-config",
+    "--no-playlist",
+    "--no-color",
+    "--no-warnings",
+    "--no-cache-dir",
+    "--socket-timeout",
+    "18",
+    "--retries",
+    "2",
+    "--extractor-retries",
+    "1",
+    "--no-js-runtimes",
+    "--js-runtimes",
+    "node:" + tools.node.path,
+    ...(mode === "none" ? [] : ["--cookies-from-browser", mode]),
+    ...args,
+    "--",
+    source,
+  ];
+  const env = {
+    ...process.env,
+    PATH: [tools.ffmpeg, tools.ffprobe]
+      .filter(Boolean)
+      .map((x) => dirname(x!.path))
+      .concat(process.env.PATH || "")
+      .join(delimiter),
+  };
+  const proc = Bun.spawn(cmd, {
+    env,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    signal: opt.signal,
+    timeout: showProgress ? 0 : 90000,
+  });
+  const stdout = async () => {
+    if (!showProgress) return new Response(proc.stdout).text();
+    let pending = "",
+      out = "";
+    const decoder = new TextDecoder();
+    for await (const bytes of proc.stdout) {
+      pending += decoder.decode(bytes, { stream: true });
+      const lines = pending.split("\n");
+      pending = lines.pop()!;
+      for (const line of lines)
+        if (line.startsWith("TYT:")) opt.progress?.(clean(line.slice(4)));
+        else out += line + "\n";
+    }
+    return out + pending + decoder.decode();
+  };
+  const [output, err, status] = await Promise.all([
+    stdout(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (status !== 0) {
+    if (opt.signal?.aborted) throw Error("Cancelled");
+    const message =
+      clean(err)
+        .replace(/https?:\/\/\S+/g, "[link]")
+        .split("\n")
+        .filter((x) => x.includes("ERROR"))
+        .at(-1)
+        ?.slice(0, 380) ||
+      "yt-dlp stopped (exit " + status + "). Run tyt doctor --fix.";
+    if (signIn.test(message)) throw new SessionError(message);
+    throw Error(message);
+  }
+  return output.trim();
+}
+async function request(
+  source: string,
+  args: string[],
+  opt: Options,
+  media = false,
+) {
+  const mode = browser(opt.browser ?? config().browser);
+  const search = source.startsWith("ytsearch");
+  const merge = media && !["audio", "uhq"].includes(opt.quality || "");
+  let tools = await prepare(false, merge),
+    refreshed = false;
+  let failure = "";
+  for (const name of candidates(mode, search)) {
+    if (opt.signal?.aborted) throw Error("Cancelled");
+    try {
+      const execute = () => run(tools, source, args, opt, name, media);
+      let output;
+      try {
+        output = await execute();
+      } catch (e) {
+        if (
+          refreshed ||
+          offline() ||
+          e instanceof SessionError ||
+          !/unable to extract|signature|HTTP Error 403|player response|nsig/i.test(
+            (e as Error).message,
+          )
+        )
+          throw e;
+        refreshed = true;
+        tools = await prepare(true, merge);
+        output = await execute();
+      }
+      if (mode === "auto" && name !== "none")
+        atomic(remembered, JSON.stringify({ name }));
+      return output;
+    } catch (e) {
+      if (!(e instanceof SessionError)) throw e;
+      failure = e.message;
+    }
+  }
+  throw new SessionError(
+    "YouTube needs a working session. Run tyt login, sign in, then retry with --browser chrome:Default or firefox. " +
+      failure,
+  );
+}
+export async function search(query: string, limit = 6, opt: Options = {}) {
+  if (
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 25 ||
+    !query.trim() ||
+    query.length > 500 ||
+    /[\x00-\x1f]/.test(query)
+  )
+    throw Error("Use a search phrase and a limit from 1 to 25.");
+  const result = JSON.parse(
+    await request(
+      "ytsearch" + limit + ":" + query.trim(),
+      ["--flat-playlist", "-J"],
+      opt,
+    ),
+  );
+  return (result.entries || [])
+    .filter((e: any) => /^[\w-]{11}$/.test(e?.id))
+    .map(describe) as Video[];
+}
+// Never export raw extraction results through the public client or HTTP responses.
+export async function inspect(input: string, opt: Options = {}) {
+  return JSON.parse(await request(video(input), ["-J"], opt));
+}
+export async function info(input: string, opt: Options = {}) {
+  return describe(await inspect(input, opt));
+}
+export async function download(input: string, opt: Options = {}) {
+  const url = video(input),
+    dir = directory(opt.dir ?? config().dir);
+  const args = [
+    ...format(opt.quality),
+    "--continue",
+    "--no-overwrites",
+    "--no-post-overwrites",
+    "--windows-filenames",
+    "--trim-filenames",
+    "180",
+    "--match-filter",
+    "!is_live & !is_upcoming",
+    "-P",
+    dir,
+    "-o",
+    "%(title).145B [%(id)s]" +
+      (opt.quality && opt.quality !== "best"
+        ? " [" + opt.quality.replace(":", "-") + "]"
+        : "") +
+      ".%(ext)s",
+    "--newline",
+    "--progress",
+    "--progress-delta",
+    "0.5",
+    "--progress-template",
+    "download:TYT:%(progress._percent_str)s · %(progress._speed_str)s · ETA %(progress._eta_str)s",
+    "--print",
+    "after_move:%(filepath)j",
+  ];
+  if (opt.thumbnail) args.push("--write-thumbnail");
+  if (opt.subs) {
+    if (!/^[a-zA-Z0-9-]{2,20}(,[a-zA-Z0-9-]{2,20})*$/.test(opt.subs))
+      throw Error("Provide caption languages like en,es.");
+    args.push("--write-subs", "--write-auto-subs", "--sub-langs", opt.subs);
+  }
+  mkdirSync(dir, { recursive: true });
+  const out = await request(url, args, opt, true);
+  const lines = out.split("\n").filter((s) => s.startsWith('"'));
+  if (!lines.length)
+    throw Error("No completed file. Live or upcoming videos are excluded.");
+  const path = JSON.parse(lines.at(-1)!);
+  if (!existsSync(path)) throw Error("Could not verify the saved path.");
+  return { path, url, quality: opt.quality || "best" };
+}
