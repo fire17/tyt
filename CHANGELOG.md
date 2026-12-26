@@ -1,5 +1,12 @@
 # Release history
 
+## 1.2.0 · 2026-12-26
+
+- Play URLs and first search matches directly in ffplay. Quit the player to stop the transfer, including separate audio and video tracks.
+- Choose a height, source ID, 2K, 4K, 8K, fullscreen or windowless original audio. Check ffplay availability with `tyt doctor`.
+- Keep automation headless with `--json`, `--link`, `--headless` or `--stdout`. Direct playback now reports a missing ffplay installation instead of returning a link.
+- Updated the CLI examples, Bun client, optional skill and install page.
+
 ## 1.1.1 · 2026-12-26
 
 - Keep setup and update checks usable when the anonymous release API rate limit is exhausted. Validate publisher checksums and use a pinned FFmpeg build for first setup only.

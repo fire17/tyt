@@ -183,6 +183,32 @@ export class SessionError extends Error {}
 type ChunkSink = (chunk: Uint8Array) => Promise<void>;
 const signIn =
   /sign in|confirm you.re|bot|cookies?|keychain|decrypt|login required|authentication|locked database|profile directory/i;
+// Some FFmpeg builds read the full remote track before handing off a frame.
+// Detect the HTTP options on the binary that yt-dlp will actually invoke.
+function playbackArgs(tools: Tools) {
+  if (!tools.ffmpeg) return [];
+  let input = "ffmpeg_i:-probesize 524288 -analyzeduration 500000";
+  try {
+    const help = Bun.spawnSync(
+      [tools.ffmpeg.path, "-hide_banner", "-h", "protocol=http"],
+      { stdin: "ignore", stderr: "ignore", timeout: 1500 },
+    ).stdout.toString();
+    if (
+      ["-request_size ", "-initial_request_size ", "-multiple_requests "].every(
+        (key) => help.includes(key),
+      )
+    ) {
+      input +=
+        " -multiple_requests 1 -request_size 2097152 -initial_request_size 524288";
+    }
+  } catch {}
+  return [
+    "--downloader-args",
+    input,
+    "--downloader-args",
+    "ffmpeg_o:-flush_packets 1 -max_interleave_delta 500000",
+  ];
+}
 async function run(
   tools: Tools,
   source: string,
@@ -209,6 +235,7 @@ async function run(
     "--js-runtimes",
     "node:" + tools.node.path,
     ...(mode === "none" ? [] : ["--cookies-from-browser", mode]),
+    ...(sink ? playbackArgs(tools) : []),
     ...args,
     "--",
     source,
@@ -221,20 +248,49 @@ async function run(
       .concat(process.env.PATH || "")
       .join(delimiter),
   };
+  // yt-dlp may start FFmpeg for separate tracks. Only isolate cancellable,
+  // in-memory streams. File transfers keep their ordinary interruption logic.
+  const group = !!sink && !!opt.signal;
+  opt.signal?.throwIfAborted();
   const proc = Bun.spawn(cmd, {
     env,
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
-    signal: opt.signal,
+    detached: group && process.platform !== "win32",
+    signal: group ? undefined : opt.signal,
     timeout: showProgress ? 0 : 90000,
   });
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    if (group && process.platform !== "win32") {
+      // This child owns a fresh process group. Never target the terminal group.
+      try {
+        process.kill(-proc.pid, "SIGKILL");
+        return;
+      } catch {}
+    }
+    if (proc.exitCode !== null) return;
+    if (group && process.platform === "win32") {
+      try {
+        const result = Bun.spawnSync(
+          ["taskkill.exe", "/PID", String(proc.pid), "/T", "/F"],
+          { stdout: "ignore", stderr: "ignore", timeout: 3000 },
+        );
+        if (result.success) return;
+      } catch {}
+    }
+    proc.kill();
+  };
+  if (group) opt.signal!.addEventListener("abort", stop, { once: true });
   const stdout = async () => {
     if (sink) {
       try {
         for await (const chunk of proc.stdout) await sink(chunk);
       } catch (error) {
-        proc.kill();
+        stop();
         throw error;
       }
       return "";
@@ -257,7 +313,7 @@ async function run(
     stdout(),
     new Response(proc.stderr).text(),
     proc.exited,
-  ]);
+  ]).finally(() => opt.signal?.removeEventListener("abort", stop));
   if (status !== 0) {
     if (opt.signal?.aborted) throw Error("Cancelled");
     const message =

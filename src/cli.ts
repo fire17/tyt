@@ -18,6 +18,7 @@ import {
   type Options,
 } from "./media";
 import { serve } from "./server";
+import { play, playerPath } from "./player";
 import skill from "../skills/tyt/SKILL.md" with { type: "text" };
 import meta from "../skills/tyt/agents/openai.yaml" with { type: "text" };
 
@@ -26,33 +27,16 @@ let json = argv.includes("--json");
 let headless = process.env.TYT_HEADLESS === "1";
 const interactive = () =>
   !headless && !json && process.stdin.isTTY && process.stdout.isTTY;
-async function pipeMedia(url: string, opt: Options, player?: string) {
-  const child = player
-    ? Bun.spawn(
-        [player, "-nodisp", "-autoexit", "-loglevel", "error", "-i", "pipe:0"],
-        { stdin: "pipe", stdout: "ignore", stderr: "inherit" },
-      )
-    : undefined;
-  const output = child?.stdin ?? Bun.stdout.writer();
-  try {
-    await stream(
-      url,
-      async (chunk) => {
-        output.write(chunk);
-        await output.flush();
-      },
-      opt,
-    );
-    if (child) {
-      await child.stdin.end();
-      if ((await child.exited) !== 0)
-        throw Error(
-          "Terminal audio playback stopped. Use --link for the local player.",
-        );
-    }
-  } finally {
-    if (child && child.exitCode === null) child.kill();
-  }
+async function pipeMedia(url: string, opt: Options) {
+  const output = Bun.stdout.writer();
+  await stream(
+    url,
+    async (chunk) => {
+      output.write(chunk);
+      await output.flush();
+    },
+    opt,
+  );
 }
 const say = (obj: unknown, human?: string) =>
   console.log(
@@ -155,6 +139,7 @@ async function main() {
       say({
         version,
         bun: Bun.version,
+        ffplay: playerPath(),
         ...tools,
         settings: config(),
         browsers: browsers(),
@@ -174,17 +159,22 @@ async function main() {
         [join(dir, "SKILL.md"), skill],
         [join(dir, "agents", "openai.yaml"), meta],
       ];
-      // Accept the exact bundled 1.0 skill during upgrades. Preserve all other edits.
+      // Upgrade only known, unmodified stock skills.
+      const previous = new Set([
+        "76f80b0b4fb76eee136b5b0c2247735c8ea858b9ff453e8bf3c4b2285bdfe4fc",
+        "564301ce8f914d34753505812ebe8562852a376ee0727047a16c2855509561d7",
+      ]);
       for (const [path, text] of targets)
         if (
           existsSync(path) &&
           readFileSync(path, "utf8") !== text &&
           !(
             path.endsWith("SKILL.md") &&
-            new Bun.CryptoHasher("sha256")
-              .update(readFileSync(path))
-              .digest("hex") ===
-              "76f80b0b4fb76eee136b5b0c2247735c8ea858b9ff453e8bf3c4b2285bdfe4fc"
+            previous.has(
+              new Bun.CryptoHasher("sha256")
+                .update(readFileSync(path))
+                .digest("hex"),
+            )
           )
         )
           throw Error("Existing skill differs. Review " + path);
@@ -263,17 +253,14 @@ async function main() {
       throw Error("Quick Play takes one video at a time.");
     const input = video(links[0]);
     if (v.stdout) return pipeMedia(input, opt);
-    if (
-      interactive() &&
-      !v.link &&
-      !v["no-open"] &&
-      ["uhq", "audio"].includes(v.quality || "")
-    ) {
-      const ffplay = Bun.which("ffplay");
-      if (ffplay) {
-        console.error("Playing audio in the terminal. Stop with Ctrl+C.");
-        return pipeMedia(input, opt, ffplay);
-      }
+    if (!json && !headless && !v.link && !v["no-open"]) {
+      const audio = ["uhq", "audio"].includes(v.quality || "");
+      console.error(
+        audio
+          ? "Starting audio · Ctrl+C to stop"
+          : "Starting ffplay · Space to pause · F for fullscreen · Q to quit",
+      );
+      return play(input, opt, v.fullscreen);
     }
     const url = serve({ input, quality: v.quality || "best" }, v.browser);
     say(

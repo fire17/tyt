@@ -40,14 +40,21 @@ tyt --url "https://youtu.be/5oULEuOoRd0" --options
 ## Play or stream
 
 ```sh
+tyt play "https://www.youtube.com/watch?v=5oULEuOoRd0"
+tyt play "design of experiments" -1 -q 720p
+tyt play 5oULEuOoRd0 -q 4k --fullscreen
 tyt play 5oULEuOoRd0 -a
-tyt play "design of experiments" --first -a
-tyt play 5oULEuOoRd0 -q 1080p --link
-tyt play 5oULEuOoRd0 -a --stdout | ffplay -nodisp -autoexit -i -
-tyt play 5oULEuOoRd0 --stdout | ffprobe -v error -show_streams -
+tyt formats 5oULEuOoRd0
+tyt play 5oULEuOoRd0 -f 137
 ```
 
-No browser launches automatically. Interactive audio plays without a window if `ffplay` is already available. Otherwise you get a private player URL. Video playback and `tyt ui` also print links. Open one manually if desired and stop the server with Ctrl+C.
+`tyt play` streams to `ffplay` as soon as the first bytes arrive. YouTube lookup and buffering take time. No browser opens and no media file is saved. Press **Space** to pause or resume, **F** for fullscreen and **Q** to quit. For windowless audio (`-a`), press Ctrl+C to stop.
+
+The default is the best available quality. `-q 720p` sets a maximum height. `2k`, `4k` and `8k` mean 1440p, 2160p and 4320p. `-q mp4` prefers H.264 with AAC. Use `-f` for an exact source ID from `tyt formats`. Silent video tracks get audio automatically. Add `-1` to play the top search match, or `--pick 2` for the second.
+
+Direct playback requires an FFmpeg installation that includes `ffplay`. Check `tyt doctor` or set `TYT_FFPLAY` to the executable path. The managed FFmpeg tools handle merging and conversion. They do not include the graphical player.
+
+Use `tyt play ID --link` or `tyt ui` for an optional private URL. Open it yourself and stop its server with Ctrl+C. The web player supports seeking. Seeking in piped playback is limited.
 
 Use `--stdout` for binary media streams. Pipe into a consumer that understands the source container. `--json` and `--stdout` are mutually exclusive. Do not print media bytes into your terminal. Start `tyt play ID --json` for a private player link instead.
 
@@ -68,6 +75,6 @@ Use `--stdout` for binary media streams. Pipe into a consumer that understands t
 | `tyt raw --help` | List native yt-dlp options |
 | `tyt raw --list-formats "https://youtu.be/5oULEuOoRd0"` | Forward native options directly |
 
-Use `--headless` or set `TYT_HEADLESS=1` to suppress interactive choices and local audio players. `--json` is also noninteractive. Session access can still require an operating system prompt. Choose `-b none` when all browser access must be avoided.
+Use `--headless` or set `TYT_HEADLESS=1` to suppress interactive choices and local players. `--json` is also noninteractive. Session access can still require an operating system prompt. Choose `-b none` when all browser access must be avoided.
 
 `tyt raw` uses native yt-dlp flags and configuration. Use it only with options you trust. Normal tyt commands ignore native configuration and use tyt settings. For repeatable scripts, pass the video ID as a separate argument and check the exit code. Only save content you have permission to download.

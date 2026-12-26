@@ -20,17 +20,17 @@ section{background:white;padding:24px;border-radius:18px}pre{background:#f4f5ee;
 <body><main>
 <nav><b>tyt</b><a href="https://github.com/fire17/tyt">View on GitHub ↗</a></nav>
 <h1>Pick a video.<br><em>Or just the audio.</em></h1>
-<p>Search YouTube, stream original audio or download a video from your terminal. The optional local player opens only when you follow its link.</p>
+<p>Play a video directly in ffplay, listen to the original audio or save a copy. No browser opens automatically.</p>
 <div class="demo">
 <code><span>$</span> tyt search "design of experiments" -n 5   <span>List five matches</span></code>
-<code><span>$</span> tyt "design of experiments" --first -a    <span>Save the first audio track</span></code>
+<code><span>$</span> tyt play "design of experiments" -1 -q 720p   <span>Play the first match</span></code>
 <code><span>$</span> tyt 5oULEuOoRd0 -q 720p                   <span>Save up to 720p</span></code>
 </div>
 <section>
 <div class="row"><h2>Install tyt</h2><div><button class="active" id="unix">Mac / Linux</button> <button id="win">Windows</button></div></div>
 <pre><code id="cmd">curl -fsSL https://raw.githubusercontent.com/fire17/tyt/main/install.sh | sh</code></pre>
 <div class="row"><button id="copy" class="active">Copy command</button><a href="https://github.com/fire17/tyt/releases/latest">Download a binary ↗</a></div>
-<p>Run <code>tyt examples</code> after installation. Bun is built in. The installer fetches missing tools. Run <code>tyt ui</code> for a link to the local picker.</p>
+<p>Run <code>tyt examples</code> after installation. Bun is built in. The installer fetches download tools. Direct playback uses your own <code>ffplay</code>. Check <code>tyt doctor</code> to see whether it is installed. Run <code>tyt ui</code> for a link to the local picker.</p>
 </section>
 <footer><a href="https://github.com/fire17/tyt/blob/main/docs/cli.md">CLI quick reference</a><a href="https://github.com/fire17/tyt#app-integration">Add to your app</a><a href="https://github.com/fire17/tyt#standalone-build">Build a standalone copy</a><a href="https://github.com/fire17/tyt#recovery">Troubleshooting</a></footer>
 </main>

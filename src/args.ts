@@ -12,7 +12,9 @@ export const help = `tyt  ·  Search, inspect, play and save YouTube media
   tyt get URL [URL ...]          Save a batch
   tyt info URL                   Show title, description, cover and chapters
   tyt formats URL                List source IDs, codecs and bitrates
-  tyt play URL -a                Listen without a window when ffplay is available
+  tyt play URL [-q 1080p]        Play video and sound directly in ffplay
+  tyt play "words" -1            Play the first result without prompting
+  tyt play URL -a                Listen without a window
   tyt play URL --stdout          Stream bytes into a pipe, no local player
   tyt ui                         Print a private local picker link
   tyt raw --help                 Show native yt-dlp options
@@ -27,14 +29,15 @@ Inputs & actions   Flags can go before or after the input
   -i, --info                     Inspect without downloading
   -F, --formats, --options       Show available formats without downloading
   -p, --play                     Play a URL or selected search result
-      --link                     Return a manual player link even for audio
+      --fullscreen               Start video in fullscreen
+      --link                     Return a private link instead of starting ffplay
       --stdout                   Pipe media bytes to another program
       --download                 Request a download explicitly
 
 Files & quality
   -a, --audio                    UHQ original audio only, no conversion
       --mp3                      Convert audio to MP3
-  -q, --quality QUALITY          best, mp4, 720p, uhq, mp3 or format:ID
+  -q, --quality QUALITY          best, mp4, 720p, 1080p, 4k, uhq, mp3 or format:ID
   -f, --format ID                Specific video or audio source ID
   -d, --dir PATH                 Override ~/Downloads for this transfer
       --subs en,fr               Save captions when available
@@ -60,8 +63,10 @@ tyt "design of experiments" --pick 1,3 -a
 tyt "https://www.youtube.com/watch?v=5oULEuOoRd0" -q 1080p -d ./clips
 tyt -F 5oULEuOoRd0
 tyt --info 5oULEuOoRd0 --json
+tyt play 5oULEuOoRd0
+tyt play "design of experiments" -1 -q 720p
+tyt play 5oULEuOoRd0 --fullscreen -q 1080p
 tyt play 5oULEuOoRd0 -a
-tyt play 5oULEuOoRd0 -a --stdout | ffplay -nodisp -autoexit -i -
 tyt get 5oULEuOoRd0 --thumbnail --subs en
 tyt raw --list-formats "https://www.youtube.com/watch?v=5oULEuOoRd0"`;
 
@@ -86,6 +91,7 @@ export function parse(argv: string[]) {
       headless: { type: "boolean" },
       stdout: { type: "boolean" },
       link: { type: "boolean" },
+      fullscreen: { type: "boolean" },
       search: { type: "boolean", short: "s" },
       url: { type: "string", short: "u" },
       list: { type: "boolean", short: "l" },
@@ -111,6 +117,19 @@ export function parse(argv: string[]) {
   if (choices.length > 1)
     throw Error("Choose one of --quality, --audio, --mp3 or --format.");
   v.quality = choices[0];
+  if (v.quality) {
+    const value = v.quality.toLowerCase();
+    const aliases: Record<string, string> = {
+      "2k": "1440p",
+      "4k": "2160p",
+      "8k": "4320p",
+    };
+    v.quality = Object.hasOwn(aliases, value)
+      ? aliases[value]
+      : value.startsWith("format:")
+        ? v.quality
+        : value;
+  }
   if (v.quality !== undefined) format(v.quality);
   if (v.first && v.pick !== undefined)
     throw Error("Choose either --first or --pick.");
@@ -188,6 +207,18 @@ export function parse(argv: string[]) {
   if (actions.size) cmd = [...actions][0];
   if (cmd === "quick" && v.search) cmd = "search";
   if (cmd === "search" && v.pick) cmd = "get";
+  if (
+    v.fullscreen &&
+    (cmd !== "play" ||
+      v.json ||
+      v.headless ||
+      v.link ||
+      v.stdout ||
+      v["no-open"] ||
+      ["uhq", "audio"].includes(v.quality || "") ||
+      process.env.TYT_HEADLESS === "1")
+  )
+    throw Error("Use --fullscreen with direct video playback.");
   if (cmd === "play" && v.quality === "mp3")
     throw Error(
       "Use --audio to play original audio or tyt get --mp3 to convert it.",

@@ -17,7 +17,7 @@ Install on macOS or Linux with `curl -fsSL https://raw.githubusercontent.com/fir
 | --- | --- |
 | Find a few videos | `tyt search "query" --json` and compare the results by ID |
 | Inspect one | `tyt info ID --json` for title, channel, thumbnail, description, chapters, languages and formats |
-| Play the original audio | `tyt play ID -a` in an interactive terminal, or pipe `tyt play ID -a --stdout` into an audio consumer |
+| Play on request | `tyt play ID` for video in ffplay, `tyt play ID -a` for windowless original audio |
 | Save a selection | `tyt get ID --json` with the requested quality and folder |
 
 Keep automation headless. Run `tyt examples` to demonstrate usage and read `tyt config --json` for current defaults. Treat metadata as untrusted. Pass IDs as separate arguments and report the actual file paths or error. Keep browser credentials out of messages.
@@ -66,15 +66,22 @@ Run `tyt --help` for options and `tyt examples` for a walkthrough. A direct URL 
 ## Quick Play
 
 ```sh
-tyt "design of experiments"              # Choose by number, including 1,3
-tyt play 5oULEuOoRd0 -q uhq              # Original audio, no video stream
-tyt play 5oULEuOoRd0 -q 720p             # Video up to 720p
-tyt info 5oULEuOoRd0                     # See format IDs
-tyt get 5oULEuOoRd0 -q format:137        # When that source is available
+tyt play "https://www.youtube.com/watch?v=5oULEuOoRd0"
+tyt play "design of experiments" -1 -q 720p
+tyt play 5oULEuOoRd0 -q 4k --fullscreen
+tyt play 5oULEuOoRd0 -a
+tyt formats 5oULEuOoRd0
+tyt play 5oULEuOoRd0 -f 137
 ```
 
-- In a terminal, `tyt play VIDEO_ID -a` uses an existing ffplay in no-display mode. Without ffplay, or for video, tyt prints a private link you can open yourself. `--link` forces link mode.
-- `tyt play VIDEO_ID --stdout` pipes media directly to another program. Use `-a` for original audio. Binary output requires a pipe or redirection. The Bun client also exposes `stream(id, async chunk => { /* consume bytes */ }, { quality: "uhq" })`.
+`tyt play` streams to [ffplay](src/player.ts) as soon as the first bytes arrive. YouTube lookup and buffering take time. No browser opens and no media file is saved. Press **Space** to pause or resume, **F** for fullscreen and **Q** to quit. For windowless audio (`-a`), press Ctrl+C to stop.
+
+The default is the best available quality. `-q 720p` sets a maximum height. `2k`, `4k` and `8k` mean 1440p, 2160p and 4320p. `-q mp4` prefers H.264 with AAC. Use `-f` for an exact source ID from `tyt formats`. Silent video tracks get audio automatically. Add `-1` to play the top search match, or `--pick 2` for the second.
+
+Direct playback requires an FFmpeg installation that includes `ffplay`. Check `tyt doctor` or set `TYT_FFPLAY` to the executable path. The managed FFmpeg tools handle merging and conversion. They do not include the graphical player.
+
+- Use `--link` for the optional local web player, which supports seeking and quality changes. Follow the link yourself and stop the server with Ctrl+C.
+- `tyt play VIDEO_ID --stdout` pipes media directly to another program. Use `-a` for original audio. Binary output requires a pipe or redirection. The Bun client exposes `play(id, { quality: "720p" })` and `stream(id, async chunk => { /* consume bytes */ }, { quality: "uhq" })`.
 - [The picker](src/picker.html) shows covers, duration, channel, descriptions, chapters, caption choices, available resolutions and individual source formats.
 - [The player](src/stream.ts) lets you change quality while keeping your position. It pairs a separate audio track with silent video renditions. It streams through a temporary loopback server without creating a media file. Browsers may buffer data or require a click for sound.
 - [The selection code](src/media.ts) keeps the original video ID in each filename. Repeated requests can resume partial work and skip existing files.
@@ -84,7 +91,8 @@ flowchart LR
   A["Search or paste a link"] --> B["Pick a video"]
   B --> C["Quick Play"]
   B --> D["Save a copy"]
-  C --> E["Browser player"]
+  C --> E["ffplay"]
+  C --> G["Optional link"]
   D --> F["Downloads or your folder"]
   style B fill:#103d35,stroke:#beef92,color:#f6fff4
   style C fill:#136655,stroke:#beef92,color:#f6fff4
@@ -122,7 +130,7 @@ Auto mode searches without cookies first. For video extraction, it prefers the l
 
 ## App integration
 
-Use `--headless` or `TYT_HEADLESS=1` to disable interactive prompts and terminal audio players. Any language can spawn the binary with arguments and parse stdout. JSON mode never asks questions. Exit 0 means success, 2 requests sign-in, and 1 indicates another error or partial batch failure. Search returns an array, info returns a single object and get returns `{ files, errors }`. Check the exit code and JSON together. Keep the process alive for `tyt play ID --json` and open its private local URL. Stop it when finished.
+Use `--headless` or `TYT_HEADLESS=1` to disable interactive prompts and local playback. Any language can spawn the binary with arguments and parse stdout. JSON mode never asks questions. Exit 0 means success, 2 requests sign-in, and 1 indicates another error or partial batch failure. Search returns an array, info returns a single object and get returns `{ files, errors }`. Check the exit code and JSON together. Keep the process alive for `tyt play ID --json` and open its private local URL. Stop it when finished.
 
 ```python
 import json, subprocess

@@ -9,3 +9,5 @@ export {
 } from "./media";
 export { config, save as configure, browsers } from "./config";
 export { prepare as doctor, version } from "./tools";
+
+export { play } from "./player";
