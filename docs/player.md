@@ -1,0 +1,123 @@
+# Control tyt from another app
+
+Run one tyt process per media item. Any number of local controllers can share its position, volume and play state. The controllers send commands to the same ffplay instance. There is no automatic browser launch.
+
+## Try Mini
+
+```sh
+tyt mini "https://www.youtube.com/watch?v=5oULEuOoRd0" -q 720p
+tyt mini "design of experiments" -1 -a --volume 35
+tyt play 5oULEuOoRd0 --mini --start 90 --paused
+```
+
+Use the terminal or follow the private **Mini controls** link for the small visual controller. It has a timeline, elapsed and total time, ten-second skip buttons, play, pause, mute, volume and rewind. The link controls the existing local output. Opening it twice creates two synchronized controllers.
+
+| Terminal key | Action |
+| --- | --- |
+| Space | Play or pause |
+| ← / → or J / L | Jump back or ahead ten seconds |
+| ↑ / ↓ or + / − | Change volume by five points |
+| M | Mute or restore the previous level |
+| 0–9 | Jump to 0–90% of the duration |
+| Q or Ctrl+C | Close the player and session |
+
+Use the terminal keys with the **terminal focused**. Closing just the native video window leaves the session available to resume. The visual controller's square button stops playback and rewinds. Close the session when finished.
+
+## Start a session from an app
+
+```sh
+tyt mini "design of experiments" -1 -q 1080p --json
+```
+
+Pass arguments individually. Read **one line** from stdout and keep the child running. Waiting for EOF will block until shutdown. The line contains `baseUrl`, `token`, `url` (the ready-made controller) and `state`. On setup failure it contains `error` and `code` and the process exits. Mini starts paused with `--json`, `--headless`, `TYT_HEADLESS=1` or `--paused`. An explicit `play` command starts ffplay. Use `-a` for no-display original audio.
+
+The server listens only on IPv4 loopback, on an automatically allocated port. Use `Authorization: Bearer <token>` on all three routes. Send commands with `Content-Type: application/json`. Keep the token and controller URL private. Neither should be logged or sent to a remote server. A separate browser origin cannot connect directly. For a web app, keep the token in the local backend and forward only trusted controls. No sign-in cookies or signed source URLs are returned by the control API.
+
+| Request | Response |
+| --- | --- |
+| `GET /v1/state` | Current snapshot |
+| `POST /v1/control` | Updated snapshot after the action is accepted |
+| `GET /v1/events` | Server-sent events with an initial snapshot, changes and progress about four times per second |
+
+| JSON command | Meaning |
+| --- | --- |
+| `{"action":"play"}` | Start, resume or replay from the end |
+| `{"action":"pause"}` | Save the current position and pause |
+| `{"action":"toggle"}` | Toggle play and pause |
+| `{"action":"seek","seconds":90.5}` | Seek to an absolute position in seconds |
+| `{"action":"skip","seconds":-10}` | Jump relative to the current position |
+| `{"action":"volume","value":35}` | Set an integer level from 0 to 100 and unmute |
+| `{"action":"mute","value":true}` | Mute without losing the previous level. Use `false` to restore it |
+| `{"action":"stop"}` | Stop and rewind while keeping the session available |
+| `{"action":"close"}` | Stop ffplay, invalidate the token and exit |
+
+The snapshot has `position` and `duration` in seconds, `volume` (default 70), `muted`, `status`, `error`, `id`, `title`, `channel`, `thumbnail`, `quality`, `formatId` and `audioOnly`. Seeking clamps to the duration. Paused seeks stay paused. At the end, play restarts from zero. Valid states are `paused`, `buffering`, `playing`, `ended`, `error` and `closed`. An accepted command can still be buffering. Watch for `playing` or `error`. Invalid commands return HTTP 400, invalid credentials or origins return 403, and non-JSON commands return 415.
+
+## Example in Python
+
+This example uses the standard library. Replace the two sample actions with handlers for your own controls.
+
+```python
+import json, subprocess, urllib.request
+
+with subprocess.Popen(
+    ["tyt", "mini", "5oULEuOoRd0", "--json", "-q", "720p"],
+    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True
+) as player:
+    session = json.loads(player.stdout.readline())
+    if "error" in session:
+        raise RuntimeError(session["error"])
+
+    def request(command=None):
+        path = "/v1/control" if command else "/v1/state"
+        body = json.dumps(command).encode() if command else None
+        req = urllib.request.Request(session["baseUrl"] + path, data=body,
+            headers={"Authorization": "Bearer " + session["token"],
+                     "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as reply:
+            return json.load(reply)
+
+    try:
+        request({"action": "seek", "seconds": 42})
+        request({"action": "volume", "value": 35})
+        print(request()["position"])
+        # Call request({"action": "play"}) when the user presses Play.
+    finally:
+        try:
+            request({"action": "close"})
+        except OSError:
+            player.terminate()
+```
+
+## Bun client
+
+From a source checkout you can own a session directly. Pass `session.info` to a second trusted local process to let it use `connectPlayer`. It can also connect to the JSON descriptor printed by the CLI.
+
+```ts
+import { startSession, connectPlayer } from "./src/client"
+const session = await startSession("5oULEuOoRd0", { paused: true, quality: "720p" })
+const remote = connectPlayer(session.info)
+const unsubscribe = session.subscribe(s => console.log(s.position, s.duration))
+try {
+  await remote.seek(42)
+  await remote.volume(35)
+  await remote.play()
+  for await (const s of remote.events()) {
+    if (["closed", "ended", "error"].includes(s.status)) break
+    // Update your progress bar here.
+  }
+} finally {
+  unsubscribe()
+  session.close()
+  await session.closed
+}
+```
+
+The local session also offers synchronous `snapshot()` and `command({...})`. Remote methods include `state()`, `play()`, `pause()`, `seek(seconds)`, `skip(seconds)`, `volume(level)`, `mute(boolean)`, `stop()`, `close()` and `command({...})`. Use `events(signal)` with an AbortSignal to cancel the subscription.
+
+## Playback details
+
+- Mini requires a local ffplay with lavfi, movie and amovie support. Check `tyt doctor` or set `TYT_FFPLAY`. No package dependencies are added.
+- Seekable playback uses on-demand media with known duration and direct tracks. Some formats, live streams and playlists are unavailable. If a source expires, create a fresh session using the last position as `--start`.
+- Mini keeps source addresses in memory. It reads bounded ranges, aligns separate audio and video and reads the clock from ffplay. Pause releases the decoder and closes the video window. Resume, seek and active volume changes reopen it at the requested position, with a brief buffering delay. Send slider changes on release. Changes through ffplay’s own window shortcuts are outside the control API, so use Mini’s controls for synchronized state.
+- Plain `tyt play`, `--link` and `--stdout` keep their existing behavior. Use Mini for shared controls.

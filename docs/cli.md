@@ -37,6 +37,19 @@ tyt --url "https://youtu.be/5oULEuOoRd0" --options
 
 `-F` shows the source IDs, codecs, resolutions and estimated sizes. `-f 137` selects source 137 when offered. Silent video sources are paired with audio. Use `-a` to preserve the best original audio-only stream or `--mp3` for conversion. `-q 720p` limits the height to 720 pixels. The default is the best available video.
 
+## Mini player and shared controls
+
+```sh
+tyt mini 5oULEuOoRd0 --start 90 --volume 35
+tyt mini "design of experiments" -1 -a
+tyt play 5oULEuOoRd0 --mini -q 720p
+tyt mini 5oULEuOoRd0 --json
+```
+
+Control playback from the terminal or follow the private Mini controls link for a compact visual controller. Space plays or pauses, left and right jump ten seconds, up and down change volume, M mutes, 0–9 jump by percentage and Q closes the session. No browser opens automatically.
+
+Apps can read one line from `tyt mini VIDEO_ID --json` and keep the process running. It starts paused. Use `GET /v1/state`, `POST /v1/control` and `GET /v1/events` with the returned bearer token. The [player API guide](player.md) includes Python and Bun examples. A seek or volume change during playback briefly restarts ffplay. Pausing releases the video window until you resume.
+
 ## Play or stream
 
 ```sh

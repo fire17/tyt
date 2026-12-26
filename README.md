@@ -26,7 +26,7 @@ Keep automation headless. Run `tyt examples` to demonstrate usage and read `tyt 
 
 *Search once. Listen first. Keep only the files you choose.*
 
-**[Quickstart](#quickstart)** · **[Quick Play](#quick-play)** · **[Audio](#original-audio)** · **[App integration](#app-integration)** · **[Recovery](#recovery)** · **[Install page](https://akeyo.io/tyt/)**
+**[Quickstart](#quickstart)** · **[Quick Play](#quick-play)** · **[Audio](#original-audio)** · **[Mini player](#mini-player-and-shared-controls)** · **[App integration](#app-integration)** · **[Recovery](#recovery)** · **[Install page](https://akeyo.io/tyt/)**
 
 ## Quickstart
 
@@ -127,6 +127,19 @@ The initial folder is `~/Downloads`. `--dir` on a transfer affects that transfer
 Auto mode searches without cookies first. For video extraction, it prefers the last successful default profile or Chrome Default, tries public access, and can try other detected default browsers after a session error. An OS keychain prompt may appear. `tyt browsers` lists candidates. Set `--browser none` for public access only or `--browser "chrome:Profile 2"` to pin a specific profile. A pinned session never switches accounts.
 
 `tyt login` prints the sign-in URL. tyt reads existing sessions without launching the browser. Sign in yourself in the intended profile, then retry. Browser and OS restrictions can prevent cookie access. tyt delegates browser session reading to yt-dlp and saves only a profile name. Normal tyt commands ignore your ordinary yt-dlp configuration. The explicit `raw` command uses it. Use only material you have permission to access and save.
+
+## Mini player and shared controls
+
+```sh
+tyt mini 5oULEuOoRd0 --start 90 --volume 35
+tyt mini "design of experiments" -1 -a
+tyt play 5oULEuOoRd0 --mini -q 720p
+tyt mini 5oULEuOoRd0 --json
+```
+
+Control playback from the terminal or follow the private Mini controls link for a compact visual controller. Space plays or pauses, left and right jump ten seconds, up and down change volume, M mutes, 0–9 jump by percentage and Q closes the session. No browser opens automatically.
+
+Apps can read one line from `tyt mini VIDEO_ID --json` and keep the process running. It starts paused. Use `GET /v1/state`, `POST /v1/control` and `GET /v1/events` with the returned bearer token. The [player API guide](docs/player.md) includes Python and Bun examples. A seek or volume change during playback briefly restarts ffplay. Pausing releases the video window until you resume.
 
 ## App integration
 

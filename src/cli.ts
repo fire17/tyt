@@ -18,6 +18,7 @@ import {
   type Options,
 } from "./media";
 import { serve } from "./server";
+import { mini } from "./terminal";
 import { play, playerPath } from "./player";
 import skill from "../skills/tyt/SKILL.md" with { type: "text" };
 import meta from "../skills/tyt/agents/openai.yaml" with { type: "text" };
@@ -161,6 +162,7 @@ async function main() {
       ];
       // Upgrade only known, unmodified stock skills.
       const previous = new Set([
+        "6b4403b7d53f5d4427c196e18b19b5051ed68cb4adbabc7723add7554f5ddaf7",
         "76f80b0b4fb76eee136b5b0c2247735c8ea858b9ff453e8bf3c4b2285bdfe4fc",
         "564301ce8f914d34753505812ebe8562852a376ee0727047a16c2855509561d7",
       ]);
@@ -252,6 +254,18 @@ async function main() {
     if (links.length !== 1)
       throw Error("Quick Play takes one video at a time.");
     const input = video(links[0]);
+    if (v.mini)
+      return mini(
+        input,
+        {
+          ...opt,
+          paused: !!(json || headless || v.paused),
+          start: Number(v.start ?? 0),
+          volume: Number(v.volume ?? 70),
+        },
+        json,
+        !!interactive(),
+      );
     if (v.stdout) return pipeMedia(input, opt);
     if (!json && !headless && !v.link && !v["no-open"]) {
       const audio = ["uhq", "audio"].includes(v.quality || "");

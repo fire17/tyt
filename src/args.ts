@@ -15,6 +15,8 @@ export const help = `tyt  ·  Search, inspect, play and save YouTube media
   tyt play URL [-q 1080p]        Play video and sound directly in ffplay
   tyt play "words" -1            Play the first result without prompting
   tyt play URL -a                Listen without a window
+  tyt mini URL                   Mini player with a local control API
+  tyt mini "words" -1 --json     Return a paused session for an app
   tyt play URL --stdout          Stream bytes into a pipe, no local player
   tyt ui                         Print a private local picker link
   tyt raw --help                 Show native yt-dlp options
@@ -29,6 +31,10 @@ Inputs & actions   Flags can go before or after the input
   -i, --info                     Inspect without downloading
   -F, --formats, --options       Show available formats without downloading
   -p, --play                     Play a URL or selected search result
+      --mini                     Use the controllable player with play
+      --start SECONDS            Start mini at this position
+      --volume 0-100             Set mini volume (default 70)
+      --paused                   Start mini paused (automatic in JSON mode)
       --fullscreen               Start video in fullscreen
       --link                     Return a private link instead of starting ffplay
       --stdout                   Pipe media bytes to another program
@@ -67,6 +73,8 @@ tyt play 5oULEuOoRd0
 tyt play "design of experiments" -1 -q 720p
 tyt play 5oULEuOoRd0 --fullscreen -q 1080p
 tyt play 5oULEuOoRd0 -a
+tyt mini 5oULEuOoRd0 --start 45 --volume 35
+tyt mini "design of experiments" -1 -a --json
 tyt get 5oULEuOoRd0 --thumbnail --subs en
 tyt raw --list-formats "https://www.youtube.com/watch?v=5oULEuOoRd0"`;
 
@@ -91,6 +99,10 @@ export function parse(argv: string[]) {
       headless: { type: "boolean" },
       stdout: { type: "boolean" },
       link: { type: "boolean" },
+      mini: { type: "boolean" },
+      start: { type: "string" },
+      volume: { type: "string" },
+      paused: { type: "boolean" },
       fullscreen: { type: "boolean" },
       search: { type: "boolean", short: "s" },
       url: { type: "string", short: "u" },
@@ -156,6 +168,7 @@ export function parse(argv: string[]) {
     "dl",
     "info",
     "play",
+    "mini",
     "formats",
     "options",
     "search",
@@ -165,10 +178,14 @@ export function parse(argv: string[]) {
   let cmd = !v.search && known.includes(rest[0]) ? rest.shift()! : "quick";
   if (
     v.search &&
-    ["get", "play", "info", "formats"].includes(rest[0]) &&
+    ["get", "play", "mini", "info", "formats"].includes(rest[0]) &&
     argv.indexOf(rest[0]) === 0
   )
     cmd = rest.shift()!;
+  if (cmd === "mini") {
+    v.mini = true;
+    cmd = "play";
+  }
   if (cmd === "dl" || cmd === "download") cmd = "get";
   if (cmd === "options") cmd = "formats";
   const forceSearch =
@@ -184,7 +201,7 @@ export function parse(argv: string[]) {
   const actions = new Set([
     ...(["get", "play", "info", "formats"].includes(cmd) ? [cmd] : []),
     ...(list ? ["list"] : []),
-    ...(v.play || v.stdout || v.link ? ["play"] : []),
+    ...(v.play || v.stdout || v.link || v.mini ? ["play"] : []),
     ...(v.info ? ["info"] : []),
     ...(v.formats || v.options ? ["formats"] : []),
     ...(v.download ? ["get"] : []),
@@ -207,6 +224,19 @@ export function parse(argv: string[]) {
   if (actions.size) cmd = [...actions][0];
   if (cmd === "quick" && v.search) cmd = "search";
   if (cmd === "search" && v.pick) cmd = "get";
+  if ((v.start !== undefined || v.volume !== undefined || v.paused) && !v.mini)
+    throw Error("Use --start, --volume and --paused with tyt mini.");
+  if (v.mini && (v.stdout || v.link || v.fullscreen || v["no-open"]))
+    throw Error(
+      "Mini uses its own output. Use --json for a paused app session.",
+    );
+  if (v.volume !== undefined && (!/^\d+$/.test(v.volume) || +v.volume > 100))
+    throw Error("Volume must be an integer from 0 to 100.");
+  if (
+    v.start !== undefined &&
+    (!/^\d+(?:\.\d+)?$/.test(v.start) || !Number.isFinite(+v.start))
+  )
+    throw Error("Use nonnegative seconds with --start.");
   if (
     v.fullscreen &&
     (cmd !== "play" ||

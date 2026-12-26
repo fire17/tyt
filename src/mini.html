@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>tyt · Mini</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#f3f8f5;--muted:#a7bdb6;--mint:#bcf596;--rail:#38524b;--card:#102d27}
+body{min-height:100svh;margin:0;display:grid;place-items:center;padding:14px;font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:radial-gradient(ellipse at 50% 32%,#234b40,transparent 65%),#071b17}
+main{width:min(100%,396px);min-width:0;padding:22px;border:1px solid #ffffff1c;border-radius:24px;background:linear-gradient(135deg,#173a31,var(--card) 80%);box-shadow:0 20px 60px #0004}
+header,.row,.time,.transport,.volume,.tag{display:flex;align-items:center}
+header,.time,.volume{justify-content:space-between}
+.tag{gap:7px}
+b{font-size:21px;letter-spacing:-1.2px;line-height:1}
+#status,#quality,.time,output{font:500 12px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums;color:var(--muted)}
+#status{font-family:inherit;font-size:12px;letter-spacing:.2px;text-transform:capitalize}
+#status:before{content:"";display:inline-block;background:currentColor;width:6px;height:6px;border-radius:50%;margin:0 7px 2px 0}
+[data-state=playing] #status,#elapsed,.tag svg{color:var(--mint)}
+[data-state=buffering] #status{color:#ffdd98}
+.row{gap:15px;margin:24px 0 16px}
+.art{flex:0 0 31%;position:relative;aspect-ratio:1.44;display:grid;place-items:center;background:#274b40;overflow:hidden;border-radius:11px;color:var(--mint)}
+img{position:absolute;inset:0;object-fit:cover;width:100%;height:100%}
+h1{font-size:16px;font-weight:600;line-height:1.3;letter-spacing:-.25px;margin:0 0 6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+#artist{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--muted);font-size:13px}
+.info{min-width:0}
+input[type=range]{appearance:none;margin:0;display:block;cursor:pointer;height:22px;width:100%;min-width:0;background:linear-gradient(to right,var(--mint) var(--fill,0%),var(--rail) var(--fill,0%)) no-repeat center/100% 4px;accent-color:var(--mint)}
+input::-webkit-slider-thumb{appearance:none;background:var(--mint);width:12px;height:12px;border-radius:50%;box-shadow:0 1px 5px #0004}
+input::-moz-range-thumb{background:var(--mint);width:12px;height:12px;border:0;border-radius:50%}
+input:focus-visible,button:focus-visible{outline:2px solid white;outline-offset:3px}
+.time{margin-top:2px}
+button{display:grid;place-items:center;color:var(--ink);background:none;border:none;border-radius:50%;cursor:pointer;width:38px;height:38px;padding:0}
+button:hover{background:#ffffff12}
+button:active{transform:scale(.96)}
+svg{display:block;width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.solid{fill:currentColor;stroke:none}
+.transport{justify-content:center;gap:26px;margin:14px 0 20px}
+.transport svg{width:28px;height:28px}
+#toggle{width:56px;height:56px;color:#123528;background:var(--mint);box-shadow:0 5px 18px #0a1d1666}
+#toggle:hover{background:#d0ffac}
+.volume{padding-top:12px;border-top:1px solid #ffffff17;gap:10px}
+.volume svg{width:20px;height:20px}
+.volume button{flex:none;width:32px;height:32px}
+output{width:43px;text-align:right;flex:none}
+#stop{margin-left:6px}
+#message{color:#ffceac;font-size:13px;margin:12px 0 0}
+#message:empty,[hidden]{display:none}
+@media(max-width:360px){body{padding:7px}main{padding:16px}.row{gap:10px}}
+</style>
+</head>
+<body>
+<main aria-label="tyt mini player">
+<header><div class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3" d="M3 10v4m6-10v16m6-13v10m6-7v4"/></svg><b>tyt</b></div><span id="status" role="status">Connecting</span></header>
+<div class="row">
+<div class="art"><svg viewBox="0 0 24 24"><path class="solid" d="M6 4l14 8-14 8z"/></svg><img id="cover" alt="" hidden></div>
+<div class="info"><h1 id="title">Mini player</h1><div id="artist">tyt</div></div>
+</div>
+<input type="range" aria-label="Playback position" id="seek" min="0" step="0.1" max="1" value="0">
+<div class="time"><span id="elapsed">0:00</span><span id="quality"></span><span id="total">0:00</span></div>
+<div class="transport">
+<button id="back" aria-label="Back 10 seconds" title="Back 10 seconds (J)"><svg viewBox="0 0 32 32"><path d="M8 7A12 12 0 1 1 4 17M8 2v6h6"/><path stroke-width="1.6" d="M10 15l2-2v8m6-8q-2.4 0-2.4 4t2.4 4 2.4-4-2.4-4Z"/></svg></button>
+<button id="toggle" aria-label="Play" title="Play or pause (Space)"><svg viewBox="0 0 24 24"><path id="playIcon" class="solid" d="M7 4l13 8-13 8Z"/></svg></button>
+<button id="ahead" aria-label="Forward 10 seconds" title="Forward 10 seconds (L)"><svg viewBox="0 0 32 32"><path d="M24 7A12 12 0 1 0 28 17M24 2v6h-6"/><path stroke-width="1.6" d="M10 15l2-2v8m6-8q-2.4 0-2.4 4t2.4 4 2.4-4-2.4-4Z"/></svg></button>
+</div>
+<div class="volume">
+<button id="mute" aria-label="Mute" title="Mute or unmute (M)"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="M16 8q4 4 0 8m3-11q6 7 0 14"/></svg></button>
+<input type="range" aria-label="Volume" id="volume" min="0" max="100" value="0">
+<output id="level" for="volume">0%</output>
+<button id="stop" aria-label="Stop and rewind" title="Stop and rewind"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3" class="solid"/></svg></button>
+</div>
+<p id="message" role="alert"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const token=location.hash.slice(1),headers={Authorization:"Bearer "+token}
+let state,dragging="",busy=Promise.resolve()
+const clock=t=>[...(t>=3600?[Math.floor(t/3600)]:[]),Math.floor(t/60)%60,Math.floor(t%60)].map((n,i)=>i?String(n).padStart(2,"0"):n).join(":")
+function paint(input,value){
+ input.value=value
+ input.style.setProperty("--fill",(value/input.max*100)+"%")
+}
+function draw(s){
+ if(!state){
+  $("title").textContent=s.title
+  $("artist").textContent=s.channel
+  $("cover").onload=()=>{$("cover").hidden=false}
+  $("cover").src=s.thumbnail
+  $("total").textContent=clock(s.duration)
+  $("quality").textContent=s.audioOnly?"Audio":s.quality
+  $("seek").max=s.duration
+ }
+ state=s
+ document.body.dataset.state=s.status
+ $("status").textContent=s.status
+ $("message").textContent=s.error||""
+ if(dragging!=="seek"){
+  paint($("seek"),s.position)
+  $("elapsed").textContent=clock(s.position)
+  $("seek").setAttribute("aria-valuetext",clock(s.position)+" of "+clock(s.duration))
+ }
+ if(dragging!=="volume"){
+  paint($("volume"),s.volume)
+  $("level").textContent=s.muted?"Muted":s.volume+"%"
+ }
+ const active=["buffering","playing"].includes(s.status)
+ $("toggle").setAttribute("aria-label",active?"Pause":"Play")
+ $("playIcon").setAttribute("d",active?"M6 5h4v14H6zM14 5h4v14h-4z":"M7 4l13 8-13 8Z")
+ $("mute").setAttribute("aria-label",s.muted?"Unmute":"Mute")
+ $("waves").setAttribute("d",s.muted?"M16 9l6 6m0-6-6 6":"M16 8q4 4 0 8m3-11q6 7 0 14")
+}
+function offline(){
+ $("status").textContent="Disconnected"
+ $("message").textContent="Check that tyt is running and reopen the private link."
+ document.querySelectorAll("button,input").forEach(el=>el.disabled=true)
+}
+function send(action,args={}){
+ if(!state)return
+ busy=busy.then(async()=>{
+  const r=await fetch("/v1/control",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({action,...args})})
+  if(!r.ok)throw Error()
+ }).catch(offline)
+}
+for(const id of ["seek","volume"]){
+ const el=$(id)
+ el.oninput=()=>{
+  dragging=id
+  paint(el,+el.value)
+  if(id==="seek")$("elapsed").textContent=clock(+el.value)
+  else $("level").textContent=el.value+"%"
+ }
+ el.onchange=()=>{dragging="";send(id,id==="seek"?{seconds:+el.value}:{value:+el.value})}
+ el.onpointercancel=el.onblur=()=>{dragging=""}
+}
+$("toggle").onclick=()=>send("toggle")
+$("mute").onclick=()=>send("mute",{value:!state?.muted})
+$("back").onclick=()=>send("skip",{seconds:-10})
+$("ahead").onclick=()=>send("skip",{seconds:10})
+$("stop").onclick=()=>send("stop")
+window.onkeydown=e=>{
+ if(e.target.matches("input,button")||e.ctrlKey||e.metaKey||e.altKey)return
+ const key={" ":"toggle",j:"back",l:"ahead",m:"mute",ArrowLeft:"back",ArrowRight:"ahead"}[e.key]
+ if(key){e.preventDefault();$(key).click()}
+}
+async function connect(){
+ const r=await fetch("/v1/events",{headers})
+ if(!r.ok)throw Error()
+ const reader=r.body.pipeThrough(new TextDecoderStream()).getReader()
+ let pending=""
+ for(;;){
+  const {value,done}=await reader.read()
+  if(done)break
+  const lines=(pending+value).split("\n")
+  pending=lines.pop()
+  for(const line of lines)if(line.startsWith("data: "))draw(JSON.parse(line.slice(6)))
+ }
+ if(state?.status!=="closed")offline()
+ else document.querySelectorAll("button,input").forEach(el=>el.disabled=true)
+}
+connect().catch(offline)
+</script>
+</body>
+</html>

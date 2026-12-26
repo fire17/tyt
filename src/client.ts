@@ -11,3 +11,10 @@ export { config, save as configure, browsers } from "./config";
 export { prepare as doctor, version } from "./tools";
 
 export { play } from "./player";
+export { startSession, type SessionOptions } from "./session";
+export {
+  connectPlayer,
+  type SessionInfo,
+  type Command,
+  type PlaybackState,
+} from "./controller";

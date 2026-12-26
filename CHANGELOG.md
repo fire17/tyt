@@ -1,5 +1,11 @@
 # Release history
 
+## 1.3.0 · 2026-12-26
+
+- Added `tyt mini` and `tyt play --mini` for controllable video and windowless audio. Use a terminal or open the optional visual controller.
+- Share playback position, duration, volume, mute and transport controls between apps through an authenticated local HTTP API, server-sent events and typed Bun clients.
+- Added seekable range delivery, `--start`, `--paused`, `--volume`, app integration examples and session tests. Plain `tyt play` continues to use direct streaming.
+
 ## 1.2.0 · 2026-12-26
 
 - Play URLs and first search matches directly in ffplay. Quit the player to stop the transfer, including separate audio and video tracks.
