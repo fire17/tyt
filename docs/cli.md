@@ -45,9 +45,12 @@ Public access is the default. No browser, session, extension or browser automati
 tyt browsers                        # List potential sources without reading cookies
 tyt info VIDEO_ID -b firefox        # Check one chosen session on a specific video
 tyt play VIDEO_ID -b auto           # Allow supported profiles except Google Chrome
-tyt config --browser firefox        # Remember an explicit choice
+tyt config -b fallback:firefox      # Public first, remember one fallback for apps
+tyt config --browser firefox        # Use this session from the start
 tyt config --browser none           # Return to public access
 ```
+
+**Set up once for apps.** Run `tyt browsers`, then choose a profile you trust. For example, `tyt config --browser fallback:chrome:Default` lets yt-dlp read that profile’s cookies only after YouTube asks for sign-in. tyt tries public playback first and keeps the same quality on retry. This works with Chrome closed and requires no extension. The saved preference applies to apps that omit `--browser`. Use `--browser fallback:firefox` for one command or `--browser none` to force public access.
 
 A working session can avoid a failed public attempt. Reading a profile can also slow startup or trigger an OS permission prompt. Use `--browser NAME` for a single request. The installed browser never opens. Internet access and the ability to read a particular session are separate requirements. `tyt browsers --json` reports candidates, the automatic selection list, the current preference and detection time. It does not verify sign-in.
 
@@ -68,7 +71,7 @@ Run `play` directly. Bun checks YouTube’s public player response for the selec
 
 If yt-dlp and Node are installed, public extraction can start alongside Bun. Opting into auto mode can also start a browser-backed lookup. tyt cancels that lookup if the direct tracks work. Use `--browser none` for public access only. Pinned profiles, exact format IDs and MP4 compatibility use yt-dlp directly. Public page requests never carry browser cookies. Sign-in and source resolution can still take several seconds.
 
-For `play "words" -1`, auto and public modes can read the first ordinary video from YouTube’s public results. An ambiguous page falls back to yt-dlp search. A pinned browser profile always uses yt-dlp. Rankings may vary by search method, region and time. Use a video ID to repeat a specific selection.
+For `play "words" -1`, public, fallback and auto modes can read the first ordinary video from YouTube’s public results. An ambiguous page falls back to yt-dlp search. A pinned browser profile always uses yt-dlp. Rankings may vary by search method, region and time. Use a video ID to repeat a specific selection.
 
 ### Optional Chrome connection
 

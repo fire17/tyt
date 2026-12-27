@@ -57,7 +57,7 @@ Automation & setup
       --fresh                    Refresh a search or selected source
       --headless                 Suppress prompts and terminal players
       --json                     Machine output, no interactive prompts
-  -b, --browser NAME             Session source (none by default, auto or a name)
+  -b, --browser NAME             none (default), auto, PROFILE or fallback:PROFILE
   tyt cache [status | clear]     Inspect or discard the private RAM cache
   tyt chrome setup|status|remove Optional Chrome connection on macOS and Linux
   tyt config [--dir PATH]        Show or change persistent settings
@@ -70,7 +70,8 @@ Automation & setup
   tyt examples                   Show common commands
   -h, --help    -V, --version
 
-A session may avoid a failed public retry. Loading cookies can also take time.
+fallback:PROFILE tries public access first and uses PROFILE only on sign-in.
+Loading a session can also take time.
 tyt never opens a browser for you. Stop a link server with Ctrl+C.`;
 
 export const examples = `tyt search "design of experiments" -n 5

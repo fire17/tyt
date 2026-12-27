@@ -4,6 +4,7 @@ import { mkdirSync, existsSync } from "node:fs";
 import { join, dirname, delimiter } from "node:path";
 import {
   browser,
+  fallbackProfile,
   binary,
   browsers,
   config,
@@ -165,7 +166,9 @@ export function describe(e: any) {
 export type Video = ReturnType<typeof describe>;
 const remembered = join(root, "last-browser.json");
 function candidates(mode: string, search: boolean) {
-  if (mode !== "auto") return [browser(mode)];
+  const fallback = fallbackProfile(browser(mode));
+  if (fallback) return ["none", fallback];
+  if (mode !== "auto") return [mode];
   const found = browsers(false);
   let preferred = "";
   try {
@@ -183,8 +186,12 @@ function candidates(mode: string, search: boolean) {
 }
 export class SessionError extends Error {}
 export const sessionTip =
-  "An existing session can save a failed public retry, but loading cookies can also add time. Run tyt browsers to list candidates. Opt in for one command with --browser NAME.";
+  "Run tyt browsers to list profiles. Use --browser fallback:PROFILE to retry with one profile only if sign-in is required.";
 function sessionError(mode: string, failure: string) {
+  if (fallbackProfile(mode))
+    return new SessionError(
+      "YouTube required sign-in and the selected fallback session did not work. Check that profile's YouTube sign-in and local access.",
+    );
   return new SessionError(
     (mode === "none"
       ? "YouTube requires sign-in for this request. Browser sessions are off. "
@@ -194,8 +201,12 @@ function sessionError(mode: string, failure: string) {
   );
 }
 export type ChunkSink = (chunk: Uint8Array) => Promise<void>;
+// Public failures may trigger an opted-in session. A generic cookie warning,
+// a network error or a word containing "bot" is not a sign-in challenge.
 const signIn =
-  /sign in|confirm you.re|bot|cookies?|keychain|decrypt|login required|authentication|locked database|profile directory/i;
+  /\bsign[ -]in\b|\blogin[_ -]required\b|\bauthentication (?:is )?required\b|confirm you.re (?:not a bot|of age)/i;
+const sessionFailure =
+  /cookies?|keychain|decrypt|locked database|profile directory/i;
 // Some FFmpeg builds read the full remote track before handing off a frame.
 // Detect the HTTP options on the binary that yt-dlp will actually invoke.
 function playbackArgs(tools: Tools) {
@@ -355,7 +366,11 @@ async function run(
         .at(-1)
         ?.slice(0, 380) ||
       "yt-dlp stopped (exit " + status + "). Run tyt doctor --fix.";
-    if (signIn.test(message)) throw new SessionError(message);
+    if (
+      signIn.test(message) ||
+      (mode !== "none" && sessionFailure.test(message))
+    )
+      throw new SessionError(message);
     throw Error(message);
   }
   return output.trim();
@@ -408,7 +423,9 @@ async function request(
         atomic(remembered, JSON.stringify({ name }));
       return output;
     } catch (e) {
-      if (started || !(e instanceof SessionError)) throw e;
+      if (!(e instanceof SessionError)) throw e;
+      if (started)
+        throw Error("Interrupted media stream. Discard the partial output.");
       failure = e.message;
     }
   }
@@ -439,7 +456,10 @@ export async function firstForPlayer(
   validateSearch(query, 1);
   opt.signal?.throwIfAborted();
   const mode = browser(opt.browser ?? config().browser);
-  if (!offline() && (mode === "auto" || mode === "none")) {
+  if (
+    !offline() &&
+    (mode === "auto" || mode === "none" || fallbackProfile(mode))
+  ) {
     const key = lookupKey("search", query.trim(), opt);
     if (!opt.fresh) {
       const recent = await cachedJson(key);
@@ -496,7 +516,9 @@ async function searchUsing(
     return hit.items.slice(0, limit) as Video[];
   const mode = opt.browser ?? config().browser;
   const direct =
-    tryPage && !offline() && (mode === "none" || mode === "auto")
+    tryPage &&
+    !offline() &&
+    (mode === "none" || mode === "auto" || fallbackProfile(mode))
       ? await publicList(query.trim(), limit, opt.signal)
       : undefined;
   opt.signal?.throwIfAborted();
@@ -672,11 +694,28 @@ export async function playbackVideo(
       ? input.saved
       : await playbackHit(url, opt);
   if (hit) return hit;
-  const output = await (pending ?? extractForPlay(url, opt, profile));
-  opt.signal?.throwIfAborted();
-  const failure =
-    typeof input === "string" ? undefined : input.publicFailure?.();
-  if (failure) throw failure;
+  let output: string | undefined;
+  try {
+    output = await (pending ?? extractForPlay(url, opt, profile));
+    opt.signal?.throwIfAborted();
+    const failure =
+      typeof input === "string" ? undefined : input.publicFailure?.();
+    if (failure) throw failure;
+  } catch (error) {
+    // Only the winner of the public resolution race may request the session.
+    // Never start it in a speculative backup or reuse the public promise.
+    opt.signal?.throwIfAborted();
+    const fallback = fallbackProfile(mode);
+    if (!fallback || !(error instanceof SessionError)) throw error;
+    // Use regular discovery once. The optional fast extractor may need
+    // another discovery pass, which would reread a locked or expired session.
+    try {
+      return await inspect(url, { ...opt, browser: fallback });
+    } catch (retry) {
+      if (retry instanceof SessionError) throw sessionError(mode, "");
+      throw retry;
+    }
+  }
   if (!output) return inspect(url, opt);
   try {
     const raw = compact(JSON.parse(output.split("\n", 1)[0]));

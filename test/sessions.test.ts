@@ -53,6 +53,18 @@ test("new and legacy implicit auto settings need opt-in, explicit choices persis
     expect(cli("config", "--dir", root).out.browser).toBe("auto");
     expect(cli("config", "--browser", "firefox").out.browser).toBe("firefox");
     expect(cli("config").out.browser).toBe("firefox");
+    const fallback = "fallback:chrome:Default";
+    expect(cli("config", "--browser", fallback).out.browser).toBe(fallback);
+    for (const invalid of [
+      "",
+      "none",
+      "auto",
+      "fallback:firefox",
+      "chrome:../X",
+    ]) {
+      expect(cli("config", "--browser", "fallback:" + invalid).code).toBe(1);
+    }
+    expect(cli("config").out.browser).toBe(fallback);
     expect(cli("config", "--browser", "none").out.browser).toBe("none");
   } finally {
     cleanup();
@@ -116,6 +128,9 @@ else{
       expect(cli("config").out.browser).toBe("none");
       expect(cli("info", "Abc_-012345", "--browser", "firefox").code).toBe(0);
       expect(
+        cli("info", "Abc_-012345", "--browser", "fallback:chrome:Default").code,
+      ).toBe(0);
+      expect(
         readFileSync(seen, "utf8")
           .trim()
           .split("\n")
@@ -124,6 +139,8 @@ else{
         [true, "none"],
         [true, "firefox"],
         [true, "firefox"],
+        [true, "none"],
+        [true, "chrome:Default"],
       ]);
     } finally {
       cleanup();

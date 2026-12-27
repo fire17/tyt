@@ -73,7 +73,7 @@ const mock = async (
     record("public");
     return html(
       "ytInitialPlayerResponse",
-      mode === "denied" || mode === "native"
+      ["denied", "native", "failure", "expired", "partial"].includes(mode || "")
         ? { playabilityStatus: { status: "LOGIN_REQUIRED" } }
         : player,
     );

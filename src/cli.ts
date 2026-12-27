@@ -156,7 +156,7 @@ async function main() {
             ? ["  No supported profiles detected. Public mode is available."]
             : []),
           hint,
-          "Use --browser NAME once or tyt config --browser NAME to remember it. Auto excludes Google Chrome. Use none to turn sessions off.",
+          "Use --browser NAME once or tyt config --browser fallback:NAME to remember a sign-in fallback. Auto excludes Google Chrome. Use none to turn sessions off.",
         ].join("\n"),
       );
     }
@@ -198,6 +198,7 @@ async function main() {
       ];
       // Upgrade only known, unmodified stock skills.
       const previous = new Set([
+        "13712d1566ae36ed30a125d0bf3ce24c9aa34e75d3c4bf4d5db5df121d557b95",
         "cdd7e43ddfcafb41e5bb14846da5a02c7f5bdc0dcf960a2f36e40d1508a0ea4e",
         "7f69d8c9708b6b661c8c4404194bde5718cd2a9fb4dc6aa7225c829d328440fb",
         "db10e58f3d711d610a3a7be5fab0cd2fdf4941c462d33b0f3c456a6ced09996b",

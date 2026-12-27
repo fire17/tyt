@@ -1,6 +1,6 @@
 import { chromeVideo, chromeAvailable } from "./chrome";
 import { publicVideo, publicQuality } from "./public";
-import { config, offline } from "./config";
+import { config, fallbackProfile, offline } from "./config";
 import { clockReader, logArgs, type Mark } from "./playtime";
 import {
   extractorStream,
@@ -99,6 +99,7 @@ function canResolveDirect(mode: string, options: Options) {
     !offline() &&
     (mode === "none" ||
       mode === "auto" ||
+      !!fallbackProfile(mode) ||
       (mode === "chrome" && chromeAvailable())) &&
     publicQuality(options.quality)
   );

@@ -22,7 +22,20 @@ function pipe(mode: string, args: string[] = [url], browser = "none") {
 import {appendFileSync} from "node:fs";
 const args=process.argv.slice(2);
 if(args.includes("--version"))console.log("2026.12.12");
-else if(!args.includes("--ignore-config")||args.includes("--cookies-from-browser")&&process.env.PIPE_CASE!=="chrome"){
+else if(args.includes("--ignore-config")&&args.includes("--cookies-from-browser")&&process.env.PIPE_CASE!=="chrome"){
+ const profile=args[args.indexOf("--cookies-from-browser")+1];
+ appendFileSync(process.env.TYT_HOME+"/events","session "+profile+"\\n");
+ if(process.env.PIPE_CASE==="denied"){
+ console.log(JSON.stringify({id:"Abc_-012345",duration:20,formats:[
+ {format_id:"251",protocol:"https",vcodec:"none",acodec:"opus",url:"https://example.googlevideo.com/videoplayback?itag=251"}
+ ]}));
+ }else {console.error("ERROR: Sign in");process.exit(1);}
+}else if(process.env.PIPE_CASE==="failure"){
+ console.error("ERROR: robot timeout reading cookie policy");process.exit(1);
+}else if(process.env.PIPE_CASE==="partial"&&args.includes("-o")){
+ await Bun.write(Bun.stdout,new Uint8Array([1,2,3]));
+ console.error("ERROR: Sign in");process.exit(1);
+}else if(!args.includes("--ignore-config")){
  appendFileSync(process.env.TYT_HOME+"/events","unexpected session\\n");
  process.exit(3);
 }else if(args.includes("-o")){
@@ -79,6 +92,7 @@ else if(!args.includes("--ignore-config")||args.includes("--cookies-from-browser
           XDG_CONFIG_HOME: root,
           PATH: process.env.PATH,
           PIPE_CASE: mode,
+          TYT_OFFLINE: mode === "partial" ? "1" : "0",
         },
         stdin: "ignore",
         timeout: 8000,
@@ -122,6 +136,46 @@ test.skipIf(win)(
       expect(result.bytes.length).toBe(expected.length);
       expect(result.bytes.equals(expected)).toBeTrue();
     }
+  },
+  30000,
+);
+test.skipIf(win)(
+  "hybrid playback waits for public failure, then uses only the chosen profile",
+  () => {
+    const setting = "fallback:chrome:Default";
+    for (const args of [[url], ["spoken words", "-1"]]) {
+      const normal = pipe("public", args, setting);
+      const recovered = pipe("denied", args, setting);
+      expect(normal.code).toBe(0);
+      expect(normal.events.filter((e) => e.startsWith("session"))).toEqual([]);
+      expect(recovered.events).toEqual([
+        ...(args.includes("-1") ? ["search"] : []),
+        "public",
+        "session chrome:Default",
+        ...normal.events.filter((e) => e.startsWith("bytes=")),
+      ]);
+      expect(recovered.code).toBe(0);
+      expect(recovered.error).toBe("");
+      expect(recovered.bytes.equals(normal.bytes)).toBeTrue();
+    }
+    const off = pipe("denied", [url, "--browser", "none"], setting);
+    expect(off.code).toBe(2);
+    expect(off.events).toEqual(["public"]);
+    const expired = pipe("expired", [url], setting);
+    expect(expired.code).toBe(2);
+    expect(expired.bytes.length).toBe(0);
+    expect(expired.events[0]).toBe("public");
+    expect(expired.events.slice(1)).toEqual(["session chrome:Default"]);
+    expect(expired.error).toContain("SIGN_IN_REQUIRED");
+    expect(expired.error).toContain("selected fallback");
+    expect(expired.error).not.toContain("chrome");
+    const failed = pipe("failure", [url], setting);
+    expect(failed.code).toBe(1);
+    expect(failed.events).toEqual(["public"]);
+    const partial = pipe("partial", [url], setting);
+    expect(partial.code).toBe(1);
+    expect(partial.events).toEqual([]);
+    expect([...partial.bytes]).toEqual([1, 2, 3]);
   },
   30000,
 );

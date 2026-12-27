@@ -1,5 +1,11 @@
 # Release history
 
+## 1.9.2 · 2026-12-27
+
+- Add `--browser fallback:PROFILE`. Search, playback, audio pipes and downloads try public access first. Only a sign-in challenge allows yt-dlp to try the selected profile. Save the choice once with `tyt config` for apps that inherit preferences.
+- Keep `none` as the default and as a per-request override. A failed speculative lookup cannot trigger a session when direct playback works.
+- Treat a failure after streaming starts as a partial transfer. Never send a second stream or prompt the app to retry with another profile.
+
 ## 1.9.1 · 2026-12-27
 
 - Share direct audio resolution between Quick Play, `play -a --stdout` and the Bun `stream` client. Keep public mode cookie-free and honor an explicitly selected existing connection.

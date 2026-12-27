@@ -43,14 +43,24 @@ export function directory(input: string) {
     throw Error("Provide a folder path.");
   return resolve(input.replace(/^~(?=[/\\]|$)/, () => home));
 }
+export function fallbackProfile(mode: string) {
+  return mode.startsWith("fallback:")
+    ? mode.slice("fallback:".length)
+    : undefined;
+}
 export function browser(name: string) {
+  const fallback = fallbackProfile(name);
   if (
     !/^(none|auto|safari|(?:chrome|brave|chromium|firefox|edge|vivaldi|opera|whale)(?::[\p{L}\p{N}_. -]+)?)$/u.test(
-      name,
+      fallback ?? name,
     ) ||
+    fallback === "auto" ||
+    fallback === "none" ||
     name.includes("..")
   )
-    throw Error("Use none, auto or a browser from tyt browsers.");
+    throw Error(
+      "Use none, auto, a profile from tyt browsers or fallback:PROFILE.",
+    );
   return name;
 }
 export function config() {
