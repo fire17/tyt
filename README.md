@@ -127,6 +127,10 @@ The initial folder is `~/Downloads`. `--dir` on a transfer affects that transfer
 Public access is the default. No browser, session, extension or browser automation is required for public results. Bun can list ordinary YouTube videos directly. Ambiguous or incomplete pages use yt-dlp. Some videos, networks and accounts require sign-in even for videos that appear in search.
 
 ```sh
+tyt hybrid on                       # Set up once for this user on this computer
+tyt hybrid status --json            # Check the preference and profile location
+tyt hybrid on firefox               # Choose a detected profile for all apps
+tyt hybrid off                      # Public access only
 tyt browsers                        # List potential sources without reading cookies
 tyt info VIDEO_ID -b firefox        # Check one chosen session on a specific video
 tyt play VIDEO_ID -b auto           # Allow supported profiles except Google Chrome
@@ -135,7 +139,9 @@ tyt config --browser firefox        # Use this session from the start
 tyt config --browser none           # Return to public access
 ```
 
-**Set up once for apps.** Run `tyt browsers`, then choose a profile you trust. For example, `tyt config --browser fallback:chrome:Default` lets yt-dlp read that profile’s cookies only after YouTube asks for sign-in. tyt tries public playback first and keeps the same quality on retry. This works with Chrome closed and requires no extension. The saved preference applies to apps that omit `--browser`. Use `--browser fallback:firefox` for one command or `--browser none` to force public access.
+**Set up once for apps on macOS, Windows or Linux.** Run `tyt hybrid on` to allow yt-dlp to read one profile’s cookies only when YouTube asks for sign-in. tyt keeps a previously selected profile or picks the only detected profile. With multiple choices, the terminal offers a numbered list. Headless callers can use `tyt hybrid on firefox` or `tyt hybrid on chrome:Default`. If the choice is ambiguous or missing, settings stay unchanged. No extension is needed. Setup checks profile locations without reading cookies.
+
+All apps that omit `--browser` inherit the preference. Each new lookup starts publicly. tyt preserves the requested quality and can reuse the resolved stream for replays under that same preference. `--fresh` forces a new lookup. tyt never switches the saved fallback to a different browser on its own. To choose a custom profile use `tyt config --browser "fallback:chrome:Profile 1"`. Use `--browser fallback:firefox` for one command or `--browser none` to force public access.
 
 A working session can avoid a failed public attempt. Reading a profile can also slow startup or trigger an OS permission prompt. Use `--browser NAME` for a single request. The installed browser never opens. Internet access and the ability to read a particular session are separate requirements. `tyt browsers --json` reports candidates, the automatic selection list, the current preference and detection time. It does not verify sign-in.
 

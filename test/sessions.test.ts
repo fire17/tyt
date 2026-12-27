@@ -6,6 +6,7 @@ import {
   writeFileSync,
   mkdirSync,
   existsSync,
+  copyFileSync,
   rmSync,
   readFileSync,
 } from "node:fs";
@@ -33,6 +34,7 @@ function sandbox() {
   };
   return {
     root,
+    env,
     cli,
     cleanup: () => rmSync(root, { force: true, recursive: true }),
   };
@@ -210,3 +212,124 @@ test("public lists contain ordinary videos and reject ambiguous or truncated res
     globalThis.fetch = original;
   }
 });
+
+test("hybrid setup pins one detected profile on this OS and never switches behind the user's back", () => {
+  const { root, cli, cleanup } = sandbox();
+  try {
+    const mac = process.platform === "darwin",
+      win = process.platform === "win32";
+    expect(cli("hybrid", "status").out).toMatchObject({
+      enabled: false,
+      profile: null,
+      available: [],
+    });
+    expect(cli("hybrid", "on").code).toBe(1);
+    expect(cli("config").out.browser).toBe("none");
+    const app = mac ? join(root, "Library", "Application Support") : root;
+    const firefox = win
+      ? join(root, "Mozilla", "Firefox")
+      : mac
+        ? join(app, "Firefox")
+        : join(root, ".mozilla", "firefox");
+    mkdirSync(firefox, { recursive: true });
+    writeFileSync(join(firefox, "profiles.ini"), "");
+    expect(cli("hybrid", "on").out).toMatchObject({
+      enabled: true,
+      profile: "firefox",
+      detected: true,
+    });
+    const chrome = win
+      ? "Google/Chrome/User Data"
+      : mac
+        ? "Google/Chrome"
+        : "google-chrome";
+    mkdirSync(join(app, chrome, "Default"), { recursive: true });
+    expect(cli("hybrid", "on").out.profile).toBe("firefox");
+    rmSync(firefox, { recursive: true });
+    expect(cli("hybrid").out).toMatchObject({
+      enabled: true,
+      profile: "firefox",
+      detected: false,
+    });
+    expect(cli("hybrid", "on").code).toBe(1);
+    expect(cli("config").out.browser).toBe("fallback:firefox");
+    mkdirSync(firefox, { recursive: true });
+    writeFileSync(join(firefox, "profiles.ini"), "");
+    expect(cli("hybrid", "off").out.enabled).toBeFalse();
+    expect(cli("hybrid", "on").code).toBe(1);
+    for (const invalid of [
+      "auto",
+      "none",
+      "../chrome",
+      "fallback:firefox",
+      "unknown",
+    ])
+      expect(cli("hybrid", "on", invalid).code).toBe(1);
+    expect(cli("config").out.browser).toBe("none");
+    expect(cli("hybrid", "on", "chrome:Default").out.profile).toBe(
+      "chrome:Default",
+    );
+    expect(cli("config", "--dir", root).out.browser).toBe(
+      "fallback:chrome:Default",
+    );
+    expect(cli("hybrid", "off").out.preference).toBe("none");
+    expect(existsSync(join(root, "tools"))).toBeFalse();
+  } finally {
+    cleanup();
+  }
+}, 30000);
+
+test("a hybrid replay skips duplicate extraction, respects --fresh and keeps public and other profiles isolated", () => {
+  const { root, cleanup, env } = sandbox();
+  try {
+    const tools = join(root, "tools");
+    mkdirSync(tools);
+    const stub =
+      "#!/usr/bin/env bun\n" +
+      [
+        'import {appendFileSync} from "node:fs";',
+        "const args=process.argv.slice(2);",
+        'if(args.includes("--version")){console.log("2026.12.12");process.exit(0)}',
+        'if(!args.includes("--ignore-config"))process.exit(3);',
+        'const i=args.indexOf("--cookies-from-browser");',
+        'const name=i<0?"public":args[i+1];',
+        'appendFileSync(process.env.TYT_HOME+"/attempts",name+"\\n");',
+        'if(name!=="firefox"){console.error("ERROR: Sign in");process.exit(1)}',
+        'console.log(JSON.stringify({id:"Abc_-012345",duration:20,formats:[{format_id:"251",protocol:"https",vcodec:"none",acodec:"opus",url:"https://example.googlevideo.com/videoplayback?itag=251"}]}))',
+      ].join("\n");
+    if (process.platform === "win32") {
+      const source = join(root, "stub.ts");
+      writeFileSync(source, stub);
+      const dest = join(tools, "yt-dlp.exe");
+      const build = Bun.spawnSync(
+        [process.execPath, "build", "--compile", source, "--outfile", dest],
+        { timeout: 30000 },
+      );
+      expect(build.exitCode).toBe(0);
+      copyFileSync(dest, join(tools, "node.exe"));
+    } else
+      for (const name of ["yt-dlp", "node"])
+        writeFileSync(join(tools, name), stub, { mode: 0o755 });
+    const child = Bun.spawnSync(
+      [
+        process.execPath,
+        "-e",
+        [
+          'import {playbackVideo,playbackHit} from "./src/media";',
+          'const opt={browser:"fallback:firefox",quality:"uhq"},url="https://www.youtube.com/watch?v=Abc_-012345";',
+          "await playbackVideo(url,opt);await playbackVideo(url,opt);",
+          'for(const browser of ["none","fallback:chrome:Default","firefox"])if(await playbackHit(url,{...opt,browser}))throw Error("wrong cache scope");',
+          "await playbackVideo(url,{...opt,fresh:true});",
+        ].join("\n"),
+      ],
+      { env: { ...env, TYT_CACHE: "1" }, timeout: 15000 },
+    );
+    expect(child.stderr.toString()).toBe("");
+    expect(child.exitCode).toBe(0);
+    expect(readFileSync(join(root, "attempts"), "utf8")).toBe(
+      "public\nfirefox\npublic\nfirefox\n",
+    );
+  } finally {
+    cleanup();
+  }
+}, 60000);

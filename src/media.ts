@@ -186,7 +186,7 @@ function candidates(mode: string, search: boolean) {
 }
 export class SessionError extends Error {}
 export const sessionTip =
-  "Run tyt browsers to list profiles. Use --browser fallback:PROFILE to retry with one profile only if sign-in is required.";
+  "Run tyt browsers to list profiles. Use tyt hybrid on to remember one sign-in fallback or --browser fallback:PROFILE for one request.";
 function sessionError(mode: string, failure: string) {
   if (fallbackProfile(mode))
     return new SessionError(
@@ -710,7 +710,9 @@ export async function playbackVideo(
     // Use regular discovery once. The optional fast extractor may need
     // another discovery pass, which would reread a locked or expired session.
     try {
-      return await inspect(url, { ...opt, browser: fallback });
+      // Keep the response under the hybrid preference that requested it.
+      // A replay can reuse it without repeating the public rejection.
+      return await discover(url, { ...opt, browser: mode }, fallback);
     } catch (retry) {
       if (retry instanceof SessionError) throw sessionError(mode, "");
       throw retry;
@@ -767,6 +769,9 @@ export async function inspect(input: string, opt: Options = {}) {
   opt.signal?.throwIfAborted();
   const hit = !opt.fresh && (await retainedVideo(url, opt));
   if (hit) return hit;
+  return discover(url, opt);
+}
+async function discover(url: string, opt: Options, approvedFallback?: string) {
   // yt-dlp can return megabytes of generated caption links. Only request
   // language keys. Actual caption downloads still use the full extractor.
   const fields =
@@ -781,7 +786,7 @@ export async function inspect(input: string, opt: Options = {}) {
       "--print",
       "auto=%(automatic_captions)l",
     ],
-    opt,
+    approvedFallback ? { ...opt, browser: approvedFallback } : opt,
   );
   const [line, subs, auto] = text.split(/\r?\n/);
   const record = JSON.parse(line);

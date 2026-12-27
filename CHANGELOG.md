@@ -1,5 +1,11 @@
 # Release history
 
+## 1.10.0 · 2026-12-27
+
+- Set up a single sign-in fallback with `tyt hybrid on [PROFILE]` on macOS, Windows and Linux. Check `tyt hybrid status --json` from an app or return to public mode with `tyt hybrid off`.
+- Reuse the resolved source for a replay with the same fallback setting. Keep public requests and other profiles separate. Use `--fresh` for a new lookup.
+- Exercise profile selection, missing profiles, cold extraction, cached playback and explicit refresh on all three platforms.
+
 ## 1.9.2 · 2026-12-27
 
 - Add `--browser fallback:PROFILE`. Search, playback, audio pipes and downloads try public access first. Only a sign-in challenge allows yt-dlp to try the selected profile. Save the choice once with `tyt config` for apps that inherit preferences.

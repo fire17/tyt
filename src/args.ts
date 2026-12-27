@@ -62,6 +62,9 @@ Automation & setup
   tyt chrome setup|status|remove Optional Chrome connection on macOS and Linux
   tyt config [--dir PATH]        Show or change persistent settings
   tyt config --browser NAME      Remember a session source or none to disable
+  tyt hybrid [status]            Show the saved fallback and detected profiles
+  tyt hybrid on [PROFILE]        Allow one profile only on a sign-in challenge
+  tyt hybrid off                 Return to public access only
   tyt browsers                   List optional profiles without reading cookies
   -b auto                        Try detected profiles except Google Chrome
   tyt login                      Print optional sign-in instructions
@@ -80,6 +83,7 @@ tyt "design of experiments" --pick 1,3 -a
 tyt "https://www.youtube.com/watch?v=5oULEuOoRd0" -q 1080p -d ./clips
 tyt -F 5oULEuOoRd0
 tyt browsers
+tyt hybrid status --json
 tyt --info 5oULEuOoRd0 --json
 tyt warm 5oULEuOoRd0
 tyt play 5oULEuOoRd0
@@ -176,6 +180,7 @@ export function parse(argv: string[]) {
     "cache",
     "config",
     "browsers",
+    "hybrid",
     "chrome",
     "login",
     "doctor",

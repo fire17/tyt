@@ -3,7 +3,15 @@ import { chromeOrigin, chromeCommand, serveChrome } from "./chrome";
 import { parse, help, examples } from "./args";
 import { join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
-import { browsers, config, save, prefs, home, atomic } from "./config";
+import {
+  browsers,
+  config,
+  fallbackProfile,
+  save,
+  prefs,
+  home,
+  atomic,
+} from "./config";
 import { version, prepare } from "./tools";
 import {
   search,
@@ -89,6 +97,67 @@ function card(v: Video, long = false) {
     .filter(Boolean)
     .join("\n   ");
 }
+// Setup is local and independent of yt-dlp. Save a concrete profile so a new
+// browser installation cannot change the user's approved account source.
+function hybrid(args: string[]) {
+  const [action = "status", requested] = args;
+  if (
+    args.length > (action === "on" ? 2 : 1) ||
+    !["status", "on", "off"].includes(action)
+  )
+    throw Error(
+      "Use tyt hybrid status, tyt hybrid on [PROFILE] or tyt hybrid off.",
+    );
+  const available = browsers();
+  let preference = config().browser;
+  if (action === "off") preference = save({ browser: "none" }).browser;
+  if (action === "on") {
+    const saved =
+      fallbackProfile(preference) ??
+      (["none", "auto"].includes(preference) ? undefined : preference);
+    let choice = requested ?? saved;
+    if (!choice && available.length === 1) choice = available[0];
+    if (!choice && available.length > 1 && interactive()) {
+      console.log(
+        "Choose one profile. yt-dlp may read its cookies only if YouTube requires sign-in. This applies to all apps using tyt.",
+      );
+      available.forEach((name, i) => console.log(i + 1 + ". " + name));
+      const number = prompt("Profile number · Enter cancels")?.trim();
+      if (!number) return;
+      if (/^[1-9]\d*$/.test(number)) choice = available[Number(number) - 1];
+    }
+    if (!choice || !available.includes(choice)) {
+      const hint = available.length
+        ? "Choose a detected profile with tyt hybrid on PROFILE. Available profiles include " +
+          available.join(", ") +
+          "."
+        : "No supported profiles detected. Public playback works without a browser.";
+      throw Error(hint + " Settings unchanged.");
+    }
+    preference = save({ browser: "fallback:" + choice }).browser;
+  }
+  const profile = fallbackProfile(preference) ?? null;
+  const detected = profile !== null && available.includes(profile);
+  const status = profile
+    ? "Hybrid on · " + profile
+    : "Hybrid off · " + preference;
+  const note = profile
+    ? "Public first. Only a sign-in challenge allows yt-dlp to read the selected profile’s cookies."
+    : "Run tyt hybrid on to choose one sign-in fallback for all apps.";
+  return say(
+    { enabled: profile !== null, profile, preference, detected, available },
+    [
+      status,
+      note,
+      ...(profile && !detected
+        ? [
+            "Profile not detected in a standard location. Run tyt browsers to review the options.",
+          ]
+        : []),
+      "Setup does not test sign-in or launch a browser.",
+    ].join("\n"),
+  );
+}
 async function main() {
   if (argv[0] === chromeOrigin) return serveChrome();
   if (argv[0] === "__ram" && process.env.TYT_RAM_WORKER === "1")
@@ -138,6 +207,10 @@ async function main() {
         file: prefs,
       });
     }
+    case "hybrid":
+      if (v.browser !== undefined || v.dir !== undefined)
+        throw Error("Use tyt hybrid on PROFILE to select a fallback.");
+      return hybrid(rest);
     case "browsers": {
       const start = performance.now();
       const available = browsers();
@@ -198,6 +271,7 @@ async function main() {
       ];
       // Upgrade only known, unmodified stock skills.
       const previous = new Set([
+        "ba063d27db8e3b86c043437534840b9527b23e9c57cc03b66f986e87cfb7e33d",
         "13712d1566ae36ed30a125d0bf3ce24c9aa34e75d3c4bf4d5db5df121d557b95",
         "cdd7e43ddfcafb41e5bb14846da5a02c7f5bdc0dcf960a2f36e40d1508a0ea4e",
         "7f69d8c9708b6b661c8c4404194bde5718cd2a9fb4dc6aa7225c829d328440fb",
