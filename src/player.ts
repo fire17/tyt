@@ -1,5 +1,5 @@
 import { clockReader, logArgs, type Mark } from "./playtime";
-import { stream, firstForPlayer, video, type Options } from "./media";
+import { extractorStream, firstForPlayer, video, type Options } from "./media";
 import { playerPath } from "./ffplay";
 export { playerPath } from "./ffplay";
 import { quickPlay } from "./quick";
@@ -66,7 +66,7 @@ export async function play(
     if (await quickPlay(player, target, request, fullscreen, mark)) return;
     signal.throwIfAborted();
     mark?.("fallback");
-    await stream(
+    await extractorStream(
       target.url,
       async (chunk) => {
         if (!state.child) {

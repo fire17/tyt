@@ -1,5 +1,11 @@
 # Release history
 
+## 1.9.1 · 2026-12-27
+
+- Share direct audio resolution between Quick Play, `play -a --stdout` and the Bun `stream` client. Keep public mode cookie-free and honor an explicitly selected existing connection.
+- Validate ranges through the last byte and preserve the original audio container. Fall back to native bestaudio only before output begins.
+- Keep diagnostics on stderr and return exit 2 with `SIGN_IN_REQUIRED` when the service requires a session.
+
 ## 1.9.0 · 2026-12-26
 
 - Default to public access. Reconfirm legacy `auto` by setting it again. Explicit named session preferences are preserved. Google Chrome and its optional extension require explicit selection.

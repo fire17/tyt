@@ -1,12 +1,5 @@
 // The public, promise-based Bun API. Transfer options are identical to the CLI.
-export {
-  search,
-  info,
-  download,
-  stream,
-  type Options,
-  type Video,
-} from "./media";
+export { search, info, download, type Options, type Video } from "./media";
 export { config, save as configure, browsers } from "./config";
 export { prepare as doctor, version } from "./tools";
 
@@ -18,4 +11,4 @@ export {
   type Command,
   type PlaybackState,
 } from "./controller";
-export { warm } from "./quick";
+export { warm, stream } from "./quick";

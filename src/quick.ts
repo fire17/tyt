@@ -3,6 +3,10 @@ import { publicVideo, publicQuality } from "./public";
 import { config, offline } from "./config";
 import { clockReader, logArgs, type Mark } from "./playtime";
 import {
+  extractorStream,
+  firstForPlayer,
+  video,
+  type ChunkSink,
   playbackVideo,
   playbackHit,
   withBackup,
@@ -24,6 +28,19 @@ function openTracks(
   options.signal?.throwIfAborted();
   const urls = new Map<string, string>();
   const tracks = selectTrack(raw, urls, options.quality || "best");
+  if (
+    !tracks.video &&
+    (options.quality === "uhq" || options.quality === "audio")
+  ) {
+    // yt-dlp ranks all protocols together. An unavailable top track must
+    // go through its native downloader, never a lower HTTPS rendition.
+    const best = (raw as { formats: any[] }).formats.findLast(
+      (f) =>
+        !f.has_drm && f.vcodec === "none" && f.acodec && f.acodec !== "none",
+    );
+    if (!best?.url || best.url !== urls.get(tracks.audio!.slice(8)))
+      throw Error("Top audio needs the native downloader.");
+  }
   const reader = trackReader(urls, options.fresh, mode);
   const cancel = () => reader.close();
   options.signal?.addEventListener("abort", cancel, { once: true });
@@ -77,15 +94,18 @@ async function directStart(
     clearTimeout(deadline);
   }
 }
-async function resolve(input: PlaybackTarget, options: Options, mark?: Mark) {
-  const mode = options.browser ?? config().browser;
-  if (
+function canResolveDirect(mode: string, options: Options) {
+  return (
     !offline() &&
     (mode === "none" ||
       mode === "auto" ||
       (mode === "chrome" && chromeAvailable())) &&
     publicQuality(options.quality)
-  ) {
+  );
+}
+async function resolve(input: PlaybackTarget, options: Options, mark?: Mark) {
+  const mode = options.browser ?? config().browser;
+  if (canResolveDirect(mode, options)) {
     const hit = input.pending
       ? input.saved
       : await playbackHit(input.url, options);
@@ -122,6 +142,68 @@ async function resolve(input: PlaybackTarget, options: Options, mark?: Mark) {
   mark?.("yt-dlp");
   return openTracks(await playbackVideo(input, options), options, "yt-dlp");
 }
+// Original audio for app consumers. Share the player's selection and
+// verified range reader, without spawning ffplay or a loopback media server.
+export async function stream(
+  input: string,
+  sink: ChunkSink,
+  options: Options & { first?: boolean } = {},
+) {
+  const audioOnly = options.quality === "audio" || options.quality === "uhq";
+  if (options.first && !audioOnly)
+    throw Error("Use a video URL for combined streaming.");
+  const target = options.first
+    ? await firstForPlayer(input, options)
+    : { url: video(input) };
+  const mode = options.browser ?? config().browser;
+  if (audioOnly && canResolveDirect(mode, options)) {
+    let opened: Awaited<ReturnType<typeof resolve>> | undefined;
+    let started = false;
+    try {
+      opened = await resolve(target, options);
+      const { tracks, urls, reader } = opened;
+      const source = tracks.audio && urls.get(tracks.audio.slice(8));
+      if (!source || tracks.video) throw Error("No direct audio track.");
+      const request = new Request("http://127.0.0.1/", {
+        signal: options.signal,
+        headers: { range: "bytes=0-" },
+      });
+      const response = await reader.read(request, source);
+      const bytes = Number(response.headers.get("content-length"));
+      if (
+        response.status !== 206 ||
+        !response.body ||
+        !Number.isSafeInteger(bytes) ||
+        bytes < 1 ||
+        response.headers.get("content-range") !==
+          "bytes 0-" + (bytes - 1) + "/" + bytes
+      ) {
+        await response.body?.cancel();
+        throw Error("No complete audio source.");
+      }
+      let sent = 0;
+      for await (const block of response.body) {
+        options.signal?.throwIfAborted();
+        if (!block.byteLength) continue;
+        started = true;
+        await sink(block);
+        sent += block.byteLength;
+      }
+      options.signal?.throwIfAborted();
+      if (sent !== bytes) throw Error("Incomplete audio stream.");
+      return;
+    } catch (error) {
+      // Once handed to the consumer, no bytes can be taken back. A retry
+      // here would append another container and corrupt the pipe.
+      if (started || options.signal?.aborted || error instanceof SessionError)
+        throw error;
+    } finally {
+      opened?.close();
+    }
+  }
+  return extractorStream(target.url, sink, options);
+}
+
 export async function warm(input: string, options: Options = {}) {
   if (process.env.TYT_CACHE === "0")
     throw Error("Caching is disabled. Unset TYT_CACHE to warm playback.");

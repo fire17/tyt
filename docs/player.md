@@ -20,6 +20,21 @@ await play("design of experiments", {
 
 `onStage` can report `selected`, a resolver stage (`bun`, `chrome`, `yt-dlp` or `cached`), `resolved`, `buffered`, `fallback` and `playing`. The Bun resolver verifies opening bytes for public tracks and for tracks from the [optional Chrome connection](cli.md#optional-chrome-connection). A `chrome-miss` event indicates that the connection returned no usable selection. A browser-backed yt-dlp fallback may start concurrently in auto mode. Only `playing` confirms an advancing decoder clock. No media links or credentials appear in these events. For independent seeking, volume control and shared state, use Mini.
 
+## Audio pipe for apps
+
+Use this when the app owns its decoder. Pass each argument separately and close stdin. Connect stdout to the decoder and read stderr separately. This path never launches ffplay or a browser and writes no media file.
+
+```sh
+tyt play VIDEO_ID -a --stdout --headless --browser none | ffmpeg -nostdin -v error -xerror -i pipe:0 -map 0:a:0 -f null -
+```
+
+The example decodes to a null sink for verification. Check **both** process exit codes. Use `set -o pipefail` in Bash or Zsh to catch pipeline failures. For search, replace `VIDEO_ID` with `"search terms" -1`. The Bun API offers `stream(id, async bytes => { await consumer.write(bytes) }, { quality: "uhq", browser: "none" })`. For an audio search, pass the query and add `first: true`.
+
+- Treat the bytes as the original source container. Let the decoder detect WebM, MP4 or another supported audio format. The pipe does not contain raw PCM.
+- Direct audio uses the same resolver as Quick Play. An existing approved Chrome connection requires an explicit `--browser chrome` selection. Public mode skips all browser sessions. When the top track cannot be read directly, yt-dlp can select bestaudio before the pipe starts.
+- Exit 0 means the stream finished. Exit 2 with `SIGN_IN_REQUIRED` on stderr means the service requires a working session. Show the message and offer a session choice only with the user’s consent. Never retry automatically with another account.
+- If transfer fails after the first byte, discard the partial stream. tyt will not append a second container. Start a new request to retry.
+
 ## Try Mini
 
 ```sh

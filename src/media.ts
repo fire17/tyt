@@ -193,7 +193,7 @@ function sessionError(mode: string, failure: string) {
       (mode === "none" ? "" : " " + failure),
   );
 }
-type ChunkSink = (chunk: Uint8Array) => Promise<void>;
+export type ChunkSink = (chunk: Uint8Array) => Promise<void>;
 const signIn =
   /sign in|confirm you.re|bot|cookies?|keychain|decrypt|login required|authentication|locked database|profile directory/i;
 // Some FFmpeg builds read the full remote track before handing off a frame.
@@ -815,7 +815,7 @@ export async function download(input: string, opt: Options = {}) {
 }
 
 // Stream the source directly. No playback server, GUI, or output folder is needed.
-export async function stream(
+export async function extractorStream(
   input: string,
   sink: ChunkSink,
   opt: Options = {},

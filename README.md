@@ -81,7 +81,7 @@ The default is the best available quality. `-q 720p` sets a maximum height. `2k`
 Direct playback requires an FFmpeg installation that includes `ffplay`. Check `tyt doctor` or set `TYT_FFPLAY` to the executable path. The managed FFmpeg tools handle merging and conversion. They do not include the graphical player.
 
 - Use `--link` for the optional local web player, which supports seeking and quality changes. Follow the link yourself and stop the server with Ctrl+C.
-- `tyt play VIDEO_ID --stdout` pipes media directly to another program. Use `-a` for original audio. Binary output requires a pipe or redirection. The Bun client exposes `play(id, { quality: "720p" })` and `stream(id, async chunk => { /* consume bytes */ }, { quality: "uhq" })`.
+- `tyt play VIDEO_ID --stdout` pipes media directly to another program. Use `-a` for [original audio in an app](docs/player.md#audio-pipe-for-apps). Binary output requires a pipe or redirection. The Bun client exposes `play(id, { quality: "720p" })` and `stream(id, async chunk => { /* consume bytes */ }, { quality: "uhq" })`.
 - [The picker](src/picker.html) shows covers, duration, channel, descriptions, chapters, caption choices, available resolutions and individual source formats.
 - [The player](src/stream.ts) lets you change quality while keeping your position. It pairs a separate audio track with silent video renditions. It streams through a temporary loopback server without creating a media file. Browsers may buffer data or require a click for sound.
 - [The selection code](src/media.ts) keeps the original video ID in each filename. Repeated requests can resume partial work and skip existing files.

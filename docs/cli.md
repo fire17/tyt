@@ -141,6 +141,8 @@ Use `tyt play ID --link` or `tyt ui` for an optional private URL. Open it yourse
 
 Use `--stdout` for binary media streams. Pipe into a consumer that understands the source container. `--json` and `--stdout` are mutually exclusive. Do not print media bytes into your terminal. Start `tyt play ID --json` for a private player link instead.
 
+`tyt play URL -a --stdout --headless` sends the highest-ranked original audio to a pipe. Search also works with `tyt play "spoken tutorial" -1 -a --stdout --headless`. Close stdin and capture stderr separately. If the service requires a session, tyt emits `SIGN_IN_REQUIRED` on stderr and exits 2. See [Audio pipe for apps](player.md#audio-pipe-for-apps).
+
 ## Settings and automation
 
 | Command | Effect |

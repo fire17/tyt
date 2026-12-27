@@ -9,7 +9,6 @@ import {
   search,
   info,
   download,
-  stream,
   raw,
   choose,
   video,
@@ -21,7 +20,7 @@ import {
 } from "./media";
 import { serve } from "./server";
 import { cacheInfo, serveCache, shareCache } from "./cache";
-import { warm } from "./quick";
+import { warm, stream } from "./quick";
 import { mini } from "./terminal";
 import { play, playerPath } from "./player";
 import skill from "../skills/tyt/SKILL.md" with { type: "text" };
@@ -32,12 +31,12 @@ let json = argv.includes("--json");
 let headless = process.env.TYT_HEADLESS === "1";
 const interactive = () =>
   !headless && !json && process.stdin.isTTY && process.stdout.isTTY;
-async function pipeMedia(url: string, opt: Options) {
+async function pipeMedia(url: string, opt: Options & { first?: boolean }) {
   const output = Bun.stdout.writer();
   await stream(
     url,
     async (chunk) => {
-      output.write(chunk);
+      await output.write(chunk);
       await output.flush();
     },
     opt,
@@ -199,6 +198,7 @@ async function main() {
       ];
       // Upgrade only known, unmodified stock skills.
       const previous = new Set([
+        "cdd7e43ddfcafb41e5bb14846da5a02c7f5bdc0dcf960a2f36e40d1508a0ea4e",
         "7f69d8c9708b6b661c8c4404194bde5718cd2a9fb4dc6aa7225c829d328440fb",
         "db10e58f3d711d610a3a7be5fab0cd2fdf4941c462d33b0f3c456a6ced09996b",
         "f7c674434bc8a52fbd54fd1022d82f6de6bb2cfe3a8b276e30836bc1888eaf10",
@@ -246,7 +246,10 @@ async function main() {
     !headless &&
     !v.link &&
     !v["no-open"];
-  const playQuery = byQuery && nativePlay && !!v.first && !v.limit;
+  const audioPipe =
+    cmd === "play" && v.stdout && ["uhq", "audio"].includes(v.quality || "");
+  const playQuery =
+    byQuery && (nativePlay || audioPipe) && !!v.first && !v.limit;
   if (playQuery) {
     links = [query];
   } else if (byQuery) {
@@ -327,7 +330,7 @@ async function main() {
         json,
         !!interactive(),
       );
-    if (v.stdout) return pipeMedia(input, opt);
+    if (v.stdout) return pipeMedia(input, { ...opt, first: playQuery });
     if (nativePlay) {
       const audio = ["uhq", "audio"].includes(v.quality || "");
       console.error(
@@ -385,7 +388,15 @@ async function main() {
 }
 main().catch((e) => {
   const code = e instanceof SessionError ? "SIGN_IN_REQUIRED" : "TYT_ERROR";
-  if (json) console.log(JSON.stringify({ error: e.message, code }));
-  else console.error("tyt · " + e.message);
+  if (json && !argv.includes("--stdout"))
+    console.log(JSON.stringify({ error: e.message, code }));
+  else
+    console.error(
+      "tyt · " +
+        (code === "SIGN_IN_REQUIRED" && argv.includes("--stdout")
+          ? code + " · "
+          : "") +
+        e.message,
+    );
   process.exitCode = code === "SIGN_IN_REQUIRED" ? 2 : 1;
 });
